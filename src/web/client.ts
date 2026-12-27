@@ -133,6 +133,18 @@ async function send<T>(
   }
 }
 const signInUrl = "/sign-in";
+// Google refuses embedded WebViews, so these apps hand OAuth to another browser
+// that lacks the Clerk client cookie. Send the user there before sign-in starts.
+export function embeddedBrowser(ua = navigator.userAgent) {
+  const apps =
+    /TwitterAndroid|Twitter for|FBAN|FBAV|Instagram|\bLine\/|musical_ly|BytedanceWebview/;
+  if (/Android/.test(ua) && (/; wv\)/.test(ua) || apps.test(ua)))
+    return "android";
+  if (/iPhone|iPad|iPod/.test(ua) && apps.test(ua)) return "ios";
+}
+export function cleanSignInUrl() {
+  return location.origin + signInUrl;
+}
 const returnKey = "clerk-return";
 async function loadClerk(pk: string, proxyUrl?: string) {
   if (
