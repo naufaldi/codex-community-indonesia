@@ -1,0 +1,7 @@
+CREATE TABLE IF NOT EXISTS project_edits (
+ project TEXT PRIMARY KEY NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL CHECK(revision > 0),
+ requestKey TEXT NOT NULL,
+ digest TEXT NOT NULL,
+ attempt TEXT NOT NULL
+) WITHOUT ROWID;

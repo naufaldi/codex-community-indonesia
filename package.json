@@ -1,0 +1,27 @@
+{
+  "name": "codex-community-indonesia",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:sites": "node scripts/sites.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.web.json",
+    "dev:local": "node local/dev.mjs",
+    "db:local": "node local/dev.mjs --migrate",
+    "test:integration": "node tests/integration.mjs",
+    "test:e2e": "node tests/browser.mjs"
+  },
+  "dependencies": {
+    "@clerk/backend": "^3.41.0",
+    "@clerk/shared": "4.55.0",
+    "image-size": "^2.4.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "esbuild": "^0.28.2",
+    "miniflare": "^4.20260730.0",
+    "playwright": "^1.64.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2"
+  }
+}

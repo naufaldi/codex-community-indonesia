@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS cover_limits (
+  owner TEXT PRIMARY KEY,
+  minute INTEGER NOT NULL,
+  requests INTEGER NOT NULL
+);
