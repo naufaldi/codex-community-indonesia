@@ -86,6 +86,9 @@ export async function frontendProxy(request: Request, env: Env) {
   if (!read && !["POST", "PUT", "PATCH", "DELETE"].includes(request.method))
     return unavailable(405);
   if (origin !== site && (!read || origin !== null)) return unavailable(403);
+  // Only the edge can supply this value. Never fall back to a forwarding chain.
+  const ip = request.headers.get("cf-connecting-ip");
+  if (!ip || !validIp(ip)) return unavailable(503);
   // Clerk already rejected this callback, usually because it opened in another
   // browser. Offer a fresh sign-in instead of its raw JSON; nothing is forwarded.
   const url = new URL(request.url);
@@ -102,9 +105,6 @@ export async function frontendProxy(request: Request, env: Env) {
         "Cache-Control": "no-store",
       },
     });
-  // Only the edge can supply this value. Never fall back to a forwarding chain.
-  const ip = request.headers.get("cf-connecting-ip");
-  if (!ip || !validIp(ip)) return unavailable(503);
   try {
     const headers = new Headers();
     for (const name of allowedHeaders) {
