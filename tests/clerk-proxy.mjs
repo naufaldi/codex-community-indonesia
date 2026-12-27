@@ -173,6 +173,58 @@ try {
     assert(denied.status >= 400);
     assert.equal(denied.calls.length, 0);
   }
+  // A rejected OAuth callback (another browser, no __client cookie) offers a
+  // fresh sign-in. Valid callbacks and every other request still reach Clerk.
+  const callback = proxy + "/v1/oauth_callback";
+  const navigate = {
+    ...ip,
+    "sec-fetch-mode": "navigate",
+    cookie: "__client=y",
+  };
+  for (const env of [stage, active])
+    for (const headers of [navigate, ip]) {
+      const rejected = await send(
+        callback + "?err_code=authorization_invalid",
+        { headers },
+        env,
+      );
+      assert.equal(rejected.status, 302);
+      assert.equal(rejected.location, site + "/sign-in?error=browser_switch");
+      assert.equal(rejected.cache, "no-store");
+      assert.equal(rejected.calls.length, 0);
+    }
+  const sso = site + "/sign-in#/sso-callback";
+  for (const [query, headers] of [
+    ["?state=s1&code=c1", navigate],
+    ["?state=s1&code=c1&err_code=authorization_invalid", navigate],
+
+    ["?err_code=other", navigate],
+  ]) {
+    const passed = await send(callback + query, { headers }, active, sso);
+    assert.equal(passed.calls.length, 1);
+    assert.equal(passed.calls[0].url, upstream + "/v1/oauth_callback" + query);
+    if (headers.cookie)
+      assert.equal(passed.calls[0].headers.cookie, "__client=y");
+    assert.equal(passed.location, sso);
+  }
+  for (const [options, env] of [
+    [{ method: "HEAD", headers: navigate }, active],
+    [{ method: "POST", headers: { ...navigate, origin: site } }, active],
+    [{ headers: navigate }, {}],
+    [{ headers: { "sec-fetch-mode": "navigate" } }, active],
+    [{ headers: { "cf-connecting-ip": "1,2" } }, active],
+  ]) {
+    const other = await send(
+      callback + "?err_code=authorization_invalid",
+      options,
+      env,
+    );
+    assert.notEqual(other.location, site + "/sign-in?error=browser_switch");
+    if (!options.headers["cf-connecting-ip"]?.includes(".")) {
+      assert.equal(other.status, 503);
+      assert.equal(other.calls.length, 0);
+    }
+  }
   const failure = await send(proxy, undefined, active, undefined, true);
   assert.equal(failure.status, 502);
   assert.doesNotMatch(failure.body, /sensitive|sk_live/);
@@ -281,7 +333,10 @@ try {
   for (const [url, env] of [
     [other + "/api/session", signed],
     [sessionUrl, { ...signed, CLERK_PROXY_URL: proxy + "/" }],
-    [sessionUrl, { ...signed, CLERK_PROXY_SECRET_KEY: stage.CLERK_PROXY_SECRET_KEY }],
+    [
+      sessionUrl,
+      { ...signed, CLERK_PROXY_SECRET_KEY: stage.CLERK_PROXY_SECRET_KEY },
+    ],
   ]) {
     const denied = await send(url, { headers: bearer(valid) }, env);
     assert.equal(denied.status, 503);
@@ -304,7 +359,12 @@ try {
     await checkSession(env, jwt({ iss: "https://stub.invalid" }), false);
     await checkSession(env, valid, undefined);
   }
-  console.log("signed proxy session, issuer isolation, claim checks and protected writes OK");
+  console.log(
+    "rejected OAuth callback recovery and valid callback pass-through OK",
+  );
+  console.log(
+    "signed proxy session, issuer isolation, claim checks and protected writes OK",
+  );
   console.log(
     "workerd proxy, cookies, redirects, isolation, rejection, staged/active session and anonymous writes OK",
   );

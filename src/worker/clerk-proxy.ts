@@ -89,6 +89,22 @@ export async function frontendProxy(request: Request, env: Env) {
   // Only the edge can supply this value. Never fall back to a forwarding chain.
   const ip = request.headers.get("cf-connecting-ip");
   if (!ip || !validIp(ip)) return unavailable(503);
+  // Clerk already rejected this callback, usually because it opened in another
+  // browser. Offer a fresh sign-in instead of its raw JSON; nothing is forwarded.
+  const url = new URL(request.url);
+  if (
+    request.method === "GET" &&
+    url.pathname === proxyPath + "/v1/oauth_callback" &&
+    url.searchParams.get("err_code") === "authorization_invalid" &&
+    !url.searchParams.has("code")
+  )
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: site + "/sign-in?error=browser_switch",
+        "Cache-Control": "no-store",
+      },
+    });
   try {
     const headers = new Headers();
     for (const name of allowedHeaders) {

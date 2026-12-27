@@ -18,6 +18,8 @@ import {
   login,
   mountAccount,
   logout,
+  embeddedBrowser,
+  cleanSignInUrl,
 } from "./client";
 import {
   $,
@@ -119,7 +121,39 @@ async function personalize(items: Card[], project?: Project) {
     b.disabled = false;
   }
 }
-function accountPanel(provider = false) {
+const switchNotice =
+  '<p class="notice" role="alert" data-testid="browser-switch">Proses masuk terputus karena berpindah browser. Mulai lagi dan selesaikan di browser yang sama.</p>';
+function handoffPanel(kind: "android" | "ios", switched: boolean) {
+  const url = cleanSignInUrl();
+  const browser = kind === "ios" ? "Safari" : "Chrome atau browser utama";
+  document.title = "Masuk · Codex Community Indonesia";
+  main.innerHTML = `<section class="account-panel handoff" data-testid="browser-handoff">
+    <img class="welcome" width="1368" height="456" src="/dots/community-dots.webp" alt=""><a href="/" class="back">← Kembali ke galeri</a>
+    ${switched ? switchNotice : ""}<h1>Buka di browser untuk masuk</h1>
+    <p>Masuk dengan Google tidak bisa diselesaikan di dalam aplikasi ini. Buka halaman masuk di ${browser}, lalu tekan Masuk dengan Google di sana.</p>
+    ${kind === "android" ? '<a class="primary" data-testid="open-browser" href="intent://' + esc(location.host) + '/sign-in#Intent;scheme=https;end">Buka di browser</a>' : ""}
+    ${button("Salin tautan masuk", "copy-link", kind === "ios" ? "primary" : "")}
+    <input readonly data-testid="sign-in-link" aria-label="Tautan halaman masuk" value="${esc(url)}">
+    <p class="handoff-tip">${kind === "android" ? "Tidak terbuka? Tekan ⋮ di pojok kanan atas, lalu pilih Buka di browser. Atau salin tautan dan tempel di Chrome." : "Setelah disalin, buka Safari lalu tempel tautannya di kolom alamat."}</p>
+    <output role="status" data-testid="copy-status"></output>
+    ${privacyLink}</section>`;
+  const input = $<HTMLInputElement>("[data-testid=sign-in-link]");
+  const result = $("[data-testid=copy-status]");
+  $<HTMLButtonElement>("[data-testid=copy-link]").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      result.textContent =
+        "Tautan disalin. Tempel di " +
+        (kind === "ios" ? "Safari" : "browser") +
+        ".";
+    } catch {
+      input.focus();
+      input.select();
+      result.textContent = "Salin tautan yang dipilih di atas secara manual.";
+    }
+  };
+}
+function accountPanel(provider = false, switched = false) {
   const back = edit ? path.slice(0, -5) : "/";
   const backLabel = edit
     ? "Kembali ke karya"
@@ -136,7 +170,8 @@ function accountPanel(provider = false) {
     <img class="welcome" width="1368" height="456" src="/dots/community-dots.webp" alt=""><a href="${back}" class="back">← ${backLabel}</a>
     ${
       provider
-        ? '<div class="provider-host"><div id="clerk-sign-in"></div></div>'
+        ? (switched ? switchNotice : "") +
+          '<div class="provider-host"><div id="clerk-sign-in"></div></div>'
         : account === "unavailable"
           ? '<div id="account-error" role="alert"><h1>Akun belum bisa dimuat</h1><p>Coba muat ulang untuk melanjutkan.</p></div>' +
             button("Coba lagi", "login", "primary")
@@ -643,14 +678,21 @@ try {
     $(".meetup-actions").insertAdjacentHTML("beforeend", share("share-meetup"));
     bindShare(location.origin + "/meetup");
   } else if (signIn) {
-    accountPanel(true);
-    try {
-      await mountAccount(
-        $<HTMLDivElement>("#clerk-sign-in"),
-        $<HTMLAnchorElement>(".back"),
-      );
-    } catch {
-      sessionError();
+    const switched =
+      new URLSearchParams(location.search).get("error") === "browser_switch";
+    if (switched) history.replaceState(null, "", "/sign-in" + location.hash);
+    const embedded = !session.maker && embeddedBrowser();
+    if (embedded) handoffPanel(embedded, switched);
+    else {
+      accountPanel(true, switched);
+      try {
+        await mountAccount(
+          $<HTMLDivElement>("#clerk-sign-in"),
+          $<HTMLAnchorElement>(".back"),
+        );
+      } catch {
+        sessionError();
+      }
     }
   } else if (profile) await portfolio();
   else if (path === "/submit") submission($(".dots-wave",loader));

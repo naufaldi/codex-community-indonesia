@@ -453,6 +453,42 @@ main:has(> .account-panel, > .dots-loader:only-child) {
   min-width: 0;
   max-width: 100%;
 }
+.account-panel > .notice {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  margin: 0 0 20px;
+  padding: 12px 14px;
+  font-size: 15px;
+  color: var(--ui-foreground);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+}
+.handoff > a.primary,
+.handoff > input {
+  display: flex;
+  width: 100%;
+}
+.handoff > ui-button {
+  margin-top: 12px;
+}
+.handoff > input {
+  margin-top: 12px;
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 16px;
+  color: var(--ui-muted-foreground);
+}
+.account-panel > .handoff-tip {
+  margin: 16px 0 0;
+  font-size: 14px;
+  color: var(--ui-muted-foreground);
+}
+.handoff > output:not(:empty) {
+  display: block;
+  margin-top: 8px;
+  font-size: 14px;
+}
 main:has(.account-panel) ~ footer a[href="/privasi"] {
   display: none;
 }
