@@ -211,6 +211,8 @@ try {
     [{ method: "HEAD", headers: navigate }, active],
     [{ method: "POST", headers: { ...navigate, origin: site } }, active],
     [{ headers: navigate }, {}],
+    [{ headers: { "sec-fetch-mode": "navigate" } }, active],
+    [{ headers: { "cf-connecting-ip": "1,2" } }, active],
   ]) {
     const other = await send(
       callback + "?err_code=authorization_invalid",
@@ -218,6 +220,10 @@ try {
       env,
     );
     assert.notEqual(other.location, site + "/sign-in?error=browser_switch");
+    if (!options.headers["cf-connecting-ip"]?.includes(".")) {
+      assert.equal(other.status, 503);
+      assert.equal(other.calls.length, 0);
+    }
   }
   const failure = await send(proxy, undefined, active, undefined, true);
   assert.equal(failure.status, 502);
