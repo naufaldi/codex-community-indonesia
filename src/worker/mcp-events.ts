@@ -1,3 +1,4 @@
+import { autoCoverPrefix, fallbackCover } from "../shared";
 import type { Env } from "./api";
 import {
   allowed,
@@ -12,9 +13,15 @@ import {
 } from "./mcp-webhook";
 
 export const eventName = "project.published";
+export const coverEventName = "project.cover_requested";
 const lifetime = 86400000,
   cache = 300000;
-type Config = { db: D1Database; binding: string; key: CryptoKey };
+export type Config = {
+  covers: boolean;
+  db: D1Database;
+  binding: string;
+  key: CryptoKey;
+};
 type Grant = {
   id: string;
   binding: string;
@@ -35,6 +42,7 @@ export async function config(env: Env): Promise<Config | undefined> {
       "decrypt",
     ]);
     return {
+      covers: env.MCP_DISABLE_COVERS !== "1",
       db: env.DB,
       binding: await digest(["v1", owner, env.MCP_EVENTS_KEY]),
       key,
@@ -46,6 +54,53 @@ export async function config(env: Env): Promise<Config | undefined> {
 export function object(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
+function subscriptionId(
+  env: Env,
+  principal: string,
+  url: string,
+  name: string,
+) {
+  return digest([
+    env.MCP_OWNER_EMAIL!.trim().toLowerCase(),
+    principal,
+    url,
+    name,
+    {},
+  ]).then((hash) => "sub_" + hash);
+}
+
+// Recompute the original principal binding, including grants issued before 0008.
+export async function coverSubscriptions(
+  env: Env,
+  c: Config,
+  principal: string,
+) {
+  if (!c.covers) return [];
+  const { results } = await c.db
+    .prepare(
+      `SELECT g.* FROM mcp_grants g
+    JOIN mcp_cover_grants cg ON cg.subscription=g.id
+    WHERE g.binding=? AND g.expires>? LIMIT 4`,
+    )
+    .bind(c.binding, Date.now())
+    .all<Grant>();
+  const matches: string[] = [];
+  for (const row of results) {
+    if (!row.sealed) continue;
+    const receiver = await open(c.key, row.id + row.revision, row.sealed).catch(
+      () => null,
+    );
+    if (
+      receiver &&
+      allowed(receiver.url) &&
+      row.id ===
+        (await subscriptionId(env, principal, receiver.url, coverEventName))
+    )
+      matches.push(row.id);
+  }
+  return matches;
+}
+
 export async function manage(
   env: Env,
   c: Config | undefined,
@@ -55,7 +110,7 @@ export async function manage(
 ) {
   const { delivery, ttlMs, arguments: args } = params;
   if (
-    params.name !== eventName ||
+    (params.name !== eventName && params.name !== coverEventName) ||
     (args !== undefined && (!object(args) || Object.keys(args).length)) ||
     !object(delivery) ||
     delivery.mode !== "webhook" ||
@@ -63,15 +118,7 @@ export async function manage(
     params.cursor != null
   )
     return;
-  const id =
-    "sub_" +
-    (await digest([
-      env.MCP_OWNER_EMAIL!.trim().toLowerCase(),
-      principal,
-      delivery.url,
-      eventName,
-      {},
-    ]));
+  const id = await subscriptionId(env, principal, delivery.url, params.name);
   const db = env.DB;
   if (remove) {
     await db.prepare("DELETE FROM mcp_grants WHERE id=?").bind(id).run();
@@ -79,6 +126,7 @@ export async function manage(
   }
   if (
     !c ||
+    (!c.covers && params.name === coverEventName) ||
     !validSecret(delivery.secret) ||
     (ttlMs != null &&
       (typeof ttlMs !== "number" || !Number.isSafeInteger(ttlMs) || ttlMs <= 0))
@@ -87,7 +135,7 @@ export async function manage(
   const ttl = Math.min(lifetime, ttlMs ?? lifetime);
   const now = Date.now();
   // A reservation has no delivery rights. Delete on revoke, compare a unique revision on activation.
-  const [, , read] = await db.batch<Grant>([
+  const reservations = await db.batch<Grant>([
     db
       .prepare(
         "DELETE FROM mcp_grants WHERE (expires<=? OR binding<>?) AND reserved<?",
@@ -99,9 +147,18 @@ export async function manage(
  VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET reserved=excluded.reserved`,
       )
       .bind(id, c.binding, crypto.randomUUID(), crypto.randomUUID(), now),
+    ...(params.name === coverEventName
+      ? [
+          db
+            .prepare(
+              "INSERT OR IGNORE INTO mcp_cover_grants(subscription) VALUES(?)",
+            )
+            .bind(id),
+        ]
+      : []),
     db.prepare("SELECT * FROM mcp_grants WHERE id=?").bind(id),
   ]);
-  const row = read.results[0];
+  const row = reservations.at(-1)!.results[0];
   const active = row.expires > now && row.binding === c.binding;
   const receiver: Receiver = { url: delivery.url, secret: delivery.secret };
   const old =
@@ -190,19 +247,50 @@ function grant(id: string, expires: number) {
   };
 }
 
+// Only freshly validated submissions reach publication. Pin their exact HTTPS
+// URL and creator, and reject even a no-op edit (revision zero has no row).
+const eligible = `NOT EXISTS(SELECT 1 FROM project_edits WHERE project=p.id)
+ AND lower(substr(p.url,1,8))='https://'
+ AND ((p.cover='${fallbackCover}' AND NOT EXISTS(SELECT 1 FROM photos WHERE project=p.id))
+ OR (p.cover GLOB '${autoCoverPrefix}*'
+ AND EXISTS(SELECT 1 FROM photos WHERE project=p.id AND position=0 AND photo=p.cover)
+ AND NOT EXISTS(SELECT 1 FROM photos WHERE project=p.id AND position<>0)))`;
+export const unchanged = `p.owner=r.owner AND p.cover=r.original AND p.url=r.url
+ AND r.revision=0 AND ${eligible}`;
+
 export async function publication(env: Env, project: string) {
   const c = await config(env);
   if (!c) return;
   const now = Date.now();
   return {
-    enqueue: c.db
-      .prepare(
-        `INSERT INTO mcp_outbox(id,subscription,generation,project,created,due)
- SELECT lower(hex(randomblob(16))),id,generation,?,?,? FROM mcp_grants
- WHERE binding=? AND expires>? AND EXISTS(SELECT 1 FROM projects WHERE id=?) LIMIT 4`,
-      )
-      .bind(project, now, now, c.binding, now, project),
-    drain: () => drain(c),
+    enqueue: [
+      c.db
+        .prepare(
+          `INSERT INTO mcp_outbox(id,subscription,generation,project,created,due)
+ SELECT lower(hex(randomblob(16))),g.id,g.generation,p.id,?,?
+ FROM mcp_grants g JOIN projects p ON p.id=?
+ LEFT JOIN mcp_cover_grants cg ON cg.subscription=g.id
+ WHERE g.binding=? AND g.expires>?
+ AND (cg.subscription IS NULL OR (? AND ${eligible}
+ AND (SELECT count(*) FROM (SELECT 1 FROM mcp_cover_requests WHERE expires>? LIMIT 1024))<=1020)) LIMIT 4`,
+        )
+        .bind(now, now, project, c.binding, now, Number(c.covers), now),
+      c.db
+        .prepare(
+          `INSERT INTO mcp_cover_requests(id,project,subscription,generation,binding,owner,original,url,expires)
+ SELECT o.id,o.project,o.subscription,o.generation,?,p.owner,p.cover,p.url,?
+ FROM mcp_outbox o JOIN mcp_cover_grants cg ON cg.subscription=o.subscription
+ JOIN projects p ON p.id=o.project WHERE o.project=?`,
+        )
+        .bind(c.binding, now + lifetime, project),
+    ],
+    drain: async () => {
+      await drain(c);
+      if (c.covers)
+        await prune(env).catch(() =>
+          console.error("MCP cover cleanup interrupted"),
+        );
+    },
   };
 }
 
@@ -226,11 +314,25 @@ async function deliver(c: Config, job: Job) {
   if (job.attempts > 3) return finish();
   const live = await db
     .prepare(
-      `SELECT revision,sealed,expires FROM mcp_grants
- WHERE id=? AND generation=? AND binding=? AND expires>? AND EXISTS(SELECT 1 FROM projects WHERE id=?)`,
+      `SELECT g.revision,g.sealed,g.expires,cg.subscription AS coverGrant FROM mcp_grants g
+ LEFT JOIN mcp_cover_grants cg ON cg.subscription=g.id
+ WHERE g.id=? AND g.generation=? AND g.binding=? AND g.expires>?
+ AND EXISTS(SELECT 1 FROM projects p WHERE p.id=? AND
+ (cg.subscription IS NULL OR (? AND EXISTS(
+ SELECT 1 FROM mcp_cover_requests r WHERE r.id=? AND r.project=p.id AND r.subscription=g.id
+ AND r.generation=g.generation AND r.binding=g.binding AND r.expires>? AND r.state='pending' AND ${unchanged}))))`,
     )
-    .bind(job.subscription, job.generation, c.binding, Date.now(), job.project)
-    .first<Grant>();
+    .bind(
+      job.subscription,
+      job.generation,
+      c.binding,
+      Date.now(),
+      job.project,
+      Number(c.covers),
+      job.id,
+      Date.now(),
+    )
+    .first<Grant & { coverGrant: string | null }>();
   if (!live?.sealed) return finish();
   const receiver = await open(
     c.key,
@@ -241,9 +343,11 @@ async function deliver(c: Config, job: Job) {
     return finish();
   const event = {
     eventId: job.id,
-    name: eventName,
+    name: live.coverGrant ? coverEventName : eventName,
     timestamp: new Date(job.created).toISOString(),
-    data: { project_id: job.project },
+    data: live.coverGrant
+      ? { project_id: job.project, request_id: job.id }
+      : { project_id: job.project },
     cursor: null,
   };
   let response: Response | undefined;
@@ -305,5 +409,37 @@ export async function drain(c: Config) {
     }
   } catch {
     console.error("MCP delivery interrupted");
+  }
+}
+
+// Expired requests can never commit. Allow late uploads a grace period and
+// keep their ledger rows until cleanup succeeds, even after grant revocation.
+async function prune(env: Env) {
+  const cutoff = Date.now() - 3600000;
+  const { results } = await env.DB.prepare(
+    `SELECT id,objectKey,state FROM mcp_cover_requests
+    WHERE expires<? ORDER BY expires LIMIT 8`,
+  )
+    .bind(cutoff)
+    .all<{ id: string; objectKey: string | null; state: string }>();
+  for (const { id, objectKey, state } of results) {
+    if (
+      objectKey &&
+      state !== "applied" &&
+      !(await env.DB.prepare(
+        "SELECT id FROM projects WHERE cover=? UNION ALL SELECT project FROM photos WHERE photo=?",
+      )
+        .bind(objectKey, objectKey)
+        .first())
+    ) {
+      const obj = await env.COVERS.head(objectKey);
+      if (obj?.customMetadata?.generatedRequest === id)
+        await env.COVERS.delete(objectKey);
+    }
+    await env.DB.prepare(
+      "DELETE FROM mcp_cover_requests WHERE id=? AND expires<?",
+    )
+      .bind(id, cutoff)
+      .run();
   }
 }

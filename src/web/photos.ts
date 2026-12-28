@@ -73,7 +73,7 @@ export function bindPhotos(p: Project) {
     requested = index;
     finish();
     const next = new Image();
-    next.src = p.photos[index];
+    next.src = p.photos[index] ?? p.cover;
     stage.setAttribute("aria-busy", "true");
     try {
       await next.decode();
@@ -88,7 +88,9 @@ export function bindPhotos(p: Project) {
       (thumbs[index] ?? stage).focus({ preventScroll: true });
     failure.hidden = true;
     selected = index;
-    next.alt = "Foto " + (index + 1) + " · " + p.name;
+    next.alt = !p.photos.length
+      ? "Sampul sementara"
+      : "Foto " + (index + 1) + " · " + p.name;
     next.className = "art";
     stage.href = next.src;
     previous = current;

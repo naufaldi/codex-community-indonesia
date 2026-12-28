@@ -170,7 +170,7 @@ try {
       await capture("gallery");
       const creator = test("card-demo-game").locator("a.maker");
       const href = await creator.getAttribute("href");
-      assert.match(href, /^\/creators\/[0-9a-f]{32}$/);
+      assert.equal(href, "/creators/dimas-arya");
       if (vp === "mobile") await creator.locator(".avatar").tap();
       else await creator.press("Enter");
       await see("portfolio-grid");
@@ -209,7 +209,7 @@ try {
           images.map((i) => {
             const r = i.getBoundingClientRect();
             return (
-              i.getAttribute("src") === "/dots/poster-felipe.webp" &&
+              i.getAttribute("src") === "/dots/codex-id-dot.svg" &&
               i.alt === "" &&
               i.naturalWidth > 0 &&
               r.left >= 0 &&
@@ -399,7 +399,7 @@ try {
       await throttle(false);
       for (const [path, id, name] of [
         ["/featured", "share-collection", "collection"],
-        ["/projects/demo-site", "share-project", "detail"],
+        ["/projects/ruang-studio", "share-project", "detail"],
       ]) {
         if (name === "collection") {
           await page.getByRole("link", { name: "Lihat koleksi" }).click();
@@ -426,7 +426,28 @@ try {
         } else await go(path);
         await see(id);
         const beforeShare = await test(id).boundingBox();
+        if (name === "detail") {
+          const vote = await test("vote").boundingBox();
+          assert.equal(vote.y, beforeShare.y);
+          assert.ok(vote.height >= 44);
+          await test(id).press("Enter");
+          assert.equal(await test(id).getAttribute("aria-expanded"), "true");
+          assert.ok(
+            await test("copy-project").evaluate(
+              (el) => el === document.activeElement,
+            ),
+          );
+          await page.keyboard.press("Escape");
+          assert.ok(
+            await test(id).evaluate((el) => el === document.activeElement),
+          );
+          await click(id);
+          await page.locator("h1").click();
+          assert.equal(await test(id).getAttribute("aria-expanded"), "false");
+          assert.ok(beforeShare.height >= 44);
+        }
         await click(id);
+        if (name === "detail") await click("copy-project");
         await see("share-result");
         assert.deepEqual(await test(id).boundingBox(), beforeShare);
         const copied = await page.evaluate(() =>
@@ -464,6 +485,7 @@ try {
           await guest.close();
         }
       }
+      if (vp === "mobile") await checkSingleCover(page, origin);
       await checkMixedPhotos(page, origin, vp);
       await checkPhotoFocus(page, origin);
       await go("/projects/unknown");
@@ -475,9 +497,10 @@ try {
         Object.defineProperty(navigator, "clipboard", { value: undefined }),
       );
       await click("share-project");
+      await click("copy-project");
       assert.equal(
         await page.locator("output input").inputValue(),
-        origin + "/projects/demo-site",
+        origin + "/projects/ruang-studio",
       );
       await test("vote").focus();
       await page.keyboard.press("Enter");
@@ -491,7 +514,15 @@ try {
       await see("project-detail");
       if (vp === "desktop")
         await page.emulateMedia({ reducedMotion: "no-preference" });
-      await click("vote");
+      const detailVote = test("vote");
+      await page.waitForSelector(".vote[aria-pressed=false]");
+      const unpressed = await detailVote.boundingBox();
+      assert.equal(await detailVote.locator("b").innerText(), "Upvote");
+      assert.match(await detailVote.getAttribute("aria-label"), /^Upvote\. Dukung .*73 suara$/);
+      const arrowFill = () => detailVote.locator("svg").first().evaluate(el => getComputedStyle(el).fill);
+      assert.equal(await arrowFill(), "none");
+      if (vp === "mobile") await detailVote.tap();
+      else await click("vote");
       await page.waitForSelector(".vote[aria-pressed=true]");
       const smile = page.locator(".vote span + svg");
       if (vp === "desktop") {
@@ -499,9 +530,22 @@ try {
         await smile.waitFor({ state: "detached" });
         await page.emulateMedia({ reducedMotion: "reduce" });
       } else assert.equal(await smile.count(), 0);
+      assert.deepEqual(await detailVote.boundingBox(), unpressed);
+      assert.equal(await arrowFill(), "rgb(255, 255, 255)");
       await page.reload();
       await page.waitForSelector(".vote[aria-pressed=true]");
-      assert.equal(await test("vote").innerText(), "74");
+      assert.equal(await test("vote").locator("span").innerText(), "74");
+      assert.equal(await detailVote.locator("b").innerText(), "Upvoted");
+      assert.match(
+        await test("vote").getAttribute("aria-label"),
+        /^Upvoted\. Batalkan dukungan .*74 suara$/,
+      );
+      await detailVote.press("Enter");
+      await page.waitForSelector(".vote[aria-pressed=false]");
+      assert.equal(await detailVote.locator("span").innerText(), "73");
+      assert.equal(await arrowFill(), "none");
+      await detailVote.press("Space");
+      await page.waitForSelector(".vote[aria-pressed=true]");
 
       await go("/?view=popular");
       await page.waitForSelector(
@@ -522,6 +566,23 @@ try {
       await click("close");
       await click("submit-project");
       await see("form-error");
+      assert.equal(
+        await page.locator("[name=name]").getAttribute("aria-describedby"),
+        "name-error",
+      );
+      assert.equal(
+        await page.locator("[name=own]").getAttribute("aria-invalid"),
+        "true",
+      );
+      assert.equal(
+        await page.locator("[name=cover]").getAttribute("aria-required"),
+        null,
+      );
+      await page.locator("[name=name]").fill("   ");
+      assert.equal(
+        await page.locator("#name-error").textContent(),
+        "Isi nama karya.",
+      );
       assert.ok(
         await page
           .locator("[name=name]")
@@ -536,6 +597,7 @@ try {
           !!customElements.get("ui-textarea"),
       );
       await fill("name", name);
+      assert.equal(await page.locator("#name-error").count(), 0);
       await page.keyboard.press("Tab");
       assert.ok(await category.evaluate((el) => el === document.activeElement));
       await cancelPicker("");
@@ -801,7 +863,7 @@ try {
           ),
         );
       await fill("url", "");
-      await fill("youtube", "https://youtu.be/abcdefghijk");
+      await fill("youtube", "https://youtu.be/abcdefghijk?t=42");
       await fill("tweet", "https://x.com/example/status/123");
       await capture("submit-media", true);
       // Disconnect an already loaded form before any write reaches the worker.
@@ -848,7 +910,7 @@ try {
       await click("submit-project");
       await see("project-detail");
       assert.equal(await page.locator("h1").innerText(), name);
-      assert.equal(await page.locator(".detail h3").count(), 2);
+      assert.equal(await page.locator(".reading > h3").count(), 2);
       assert.equal(
         (
           await db
@@ -929,6 +991,14 @@ try {
         await guest.goto(origin + project + "?private=hidden");
         await guest.getByTestId("project-detail").waitFor();
         assert.deepEqual(providers, []);
+        assert.equal(
+          await guest.locator("#youtube a").getAttribute("href"),
+          "https://youtu.be/abcdefghijk?t=42",
+        );
+        assert.equal(
+          await guest.locator("#tweet a").getAttribute("href"),
+          "https://x.com/example/status/123",
+        );
         const intent = new URL(
           await guest.locator(".intent").getAttribute("href"),
         );
@@ -968,7 +1038,9 @@ try {
       await see("unfeature");
 
       await page.getByRole("link", { name: "Lihat koleksi" }).click();
-      await see("card-" + project.split("/").at(-1));
+      await see(
+        "card-" + (await (await fetch(origin + "/api" + project)).json()).id,
+      );
       assert.equal(await page.locator("article h2").first().innerText(), name);
       await go(project);
       await click("unfeature");
@@ -1035,7 +1107,76 @@ assert.ok(
   ),
 );
 
-if (!baseline && !loader) await import("./owner-browser.mjs");
+if (!baseline && !loader && !process.env.GALLERY_SKIP_OWNER)
+  await import("./owner-browser.mjs");
+
+async function checkSingleCover(page, origin) {
+  const held = Promise.withResolvers();
+  await page.route(
+    "**/art/ruang.webp",
+    async (route) => {
+      await held.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await page.route(
+    "**/api/projects/ruang-studio",
+    async (route) => {
+      const data = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...data, url: "https://example.org" } });
+    },
+    { times: 1 },
+  );
+  await page.goto(origin + "/projects/ruang-studio", {
+    waitUntil: "domcontentloaded",
+  });
+  const vote = page.getByTestId("vote");
+  const website = page.getByRole("link", { name: "Buka karya" });
+  const share = page.getByTestId("share-project");
+  const actions = [vote, website, share];
+  const boxes = () => Promise.all(actions.map(action => action.boundingBox()));
+  const cover = page.locator(".stage img");
+  let before;
+  try {
+    await website.waitFor();
+    assert.equal(await cover.evaluate((img) => img.complete), false);
+    before = await boxes();
+    const [v, w, s] = before;
+    assert.ok(v.x < w.x && w.x < s.x && v.width > w.width && v.width > s.width);
+    assert.ok(before.every(box => box.y === v.y && box.height === 48));
+    assert.equal(await vote.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(20, 88, 229)");
+    assert.equal(await website.getAttribute("href"), "https://example.org");
+    assert.equal(await website.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(await website.getAttribute("target"), "_blank");
+    assert.equal(await share.getAttribute("aria-label"), "Bagikan");
+    await page.getByTestId("share-project").tap();
+    await page.getByTestId("copy-project").waitFor();
+    await page.locator("h1").tap();
+    await page.getByTestId("copy-project").waitFor({ state: "hidden" });
+  } finally {
+    held.resolve();
+  }
+  await cover.evaluate((img) => img.decode());
+  const after = await boxes();
+  assert.deepEqual(after, before);
+  for (const [i, action] of actions.entries()) {
+    assert.ok(await action.evaluate(
+      (el, box) => el.contains(document.elementFromPoint(
+        box.x + box.width / 2, box.y + box.height / 2,
+      )),
+      before[i],
+    ));
+  }
+  console.log("mobile held cover CTA", before, after);
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ ...viewport, width: 320 });
+  await vote.locator("span").evaluate(el => { el.textContent = "12345678"; });
+  assert.ok(await vote.evaluate(el => el.scrollWidth <= el.clientWidth &&
+    document.documentElement.scrollWidth <= innerWidth));
+  assert.ok((await vote.boundingBox()).width > (await website.boundingBox()).width);
+  await page.setViewportSize(viewport);
+}
 
 // Use native decoding for all three aspect ratios. Gate one completion to make
 // the race deterministic, then reject one decode to exercise recovery.
@@ -1066,7 +1207,7 @@ async function checkMixedPhotos(page, origin, vp) {
     }),
   );
   await page.route(
-    "**/api/projects/demo-game",
+    "**/api/projects/langit-nusantara",
     async (r) => {
       const data = await (await r.fetch()).json();
       await r.fulfill({
@@ -1086,6 +1227,21 @@ async function checkMixedPhotos(page, origin, vp) {
   const stage = page.locator(".stage");
   await stage.waitFor();
   await page.locator(".art").evaluate((i) => i.decode());
+  assert.equal(page.url(), origin + "/projects/langit-nusantara");
+  assert.equal(await test("share-project").innerText(), "Bagikan");
+  assert.ok((await test("vote").boundingBox()).y < (await test("load-tweet").boundingBox()).y);
+  assert.equal(await page.locator(".reading .primary").count(), 0);
+  await test("share-project").click();
+  assert.equal(await test("copy-project").innerText(), "Salin tautan");
+  const panel = await page.locator("#share-panel").boundingBox();
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= page.viewportSize().width);
+  const compose = page.getByRole("link", { name: "Bagikan ke X" });
+  assert.equal(await compose.innerText(), "Bagikan ke X");
+  assert.equal(
+    new URL(await compose.getAttribute("href")).searchParams.get("url"),
+    page.url(),
+  );
+  await page.keyboard.press("Escape");
   assert.equal(await page.locator('a[href="' + provider + '"]').count(), 1);
   assert.equal(await page.locator("iframe").count(), 0);
   const bounds = () =>
@@ -1200,9 +1356,10 @@ async function checkMixedPhotos(page, origin, vp) {
     Object.defineProperty(navigator, "clipboard", { value: undefined }),
   );
   await test("share-project").click();
+  await test("copy-project").click();
   assert.equal(
     await page.locator("output input").inputValue(),
-    origin + "/projects/demo-game",
+    origin + "/projects/langit-nusantara",
   );
   await page.unroute(route);
 }

@@ -95,12 +95,58 @@ try {
     photos: [cover],
     requestKey: crypto.randomUUID(),
   };
+  for (const links of [
+    { url: "https://example.org" },
+    { youtube: "https://youtu.be/abcdefghijk" },
+    { tweet: "https://twitter.com/maker/status/123" },
+  ]) {
+    const draft = {
+      ...data,
+      url: undefined,
+      ...links,
+      cover: undefined,
+      photos: [],
+      requestKey: crypto.randomUUID(),
+    };
+    const created = await post("projects", draft);
+    assert.deepEqual(await post("projects", draft), created);
+    const path = "projects/" + created.id;
+    const detail = await (await fetch(origin + "/api/" + path)).json();
+    assert.deepEqual(detail.photos, []);
+    assert.equal(detail.cover, "/dots/community-dots.webp");
+    assert.equal(
+      (await fetch(origin + detail.cover)).headers.get("content-type"),
+      "image/webp",
+    );
+    await post(
+      path,
+      {
+        ...draft,
+        revision: 0,
+        built: "Edited",
+        requestKey: crypto.randomUUID(),
+      },
+      200,
+      maker,
+      {},
+      "PUT",
+    );
+  }
+  assert.equal(calls.length, 1);
+  await post(
+    "projects",
+    { ...data, cover: undefined, photos: [], url: "" },
+    400,
+  );
+  console.log(
+    "Link-only website, YouTube and Twitter create, replay, fallback, edit with zero provider calls OK",
+  );
   await post("projects", data, 403, member);
   await post("projects", { ...data, url: "https://x.com/i/status/123" }, 400);
   await post("projects", { ...data, name: "Beda" }, 400);
   await post("projects", { ...data, own: false }, 400);
-  const { id } = await post("projects", data);
-  assert.deepEqual(await post("projects", data), { id });
+  const { id, slug } = await post("projects", data);
+  assert.deepEqual(await post("projects", data), { id, slug });
   assert.equal((await fetch(origin + cover)).status, 200);
   const edit = {
     ...data,
@@ -124,8 +170,14 @@ try {
   const cache = await (await server.mf.getCaches()).open("provider-v1");
   assert(await cache.delete(origin + "/thumbnail/" + source));
   response = () => new Response(null, { status: 404 });
+  // A contributor can keep a previously verified automatic cover while the provider is offline.
+  await put(
+    { revision: 1, requestKey: crypto.randomUUID(), built: "Offline edit" },
+    200,
+  );
+  assert.equal(calls.length, 1);
   // A lost create response can still be retried. A new write needs fresh proof.
-  assert.deepEqual(await post("projects", data), { id });
+  assert.deepEqual(await post("projects", data), { id, slug });
   await post("projects", { ...data, requestKey: crypto.randomUUID() }, 422);
   response = () =>
     new Response(null, {

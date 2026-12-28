@@ -1,5 +1,6 @@
 import {
   categories,
+  fallbackCover,
   maxCover,
   maxPhotos,
   providerId,
@@ -81,7 +82,7 @@ export async function metadata(r: Request) {
     work = text("url", 2048, true),
     video = text("youtube", 2048, true),
     post = text("tweet", 2048, true),
-    cover = text("cover", 64),
+    cover = text("cover", 64, true),
     key = text("requestKey", 64);
   check(
     Object.keys(body).every((k) =>
@@ -107,13 +108,14 @@ export async function metadata(r: Request) {
     body.own === true &&
       categories.some((c) => c === category) &&
       /^[a-z0-9-]{16,64}$/i.test(key) &&
-      /^\/api\/covers\/(?:auto\/)?[a-f0-9-]{36}$/.test(cover),
+      (body.cover === undefined || !!cover),
   );
-  const photos = body.photos === undefined ? [cover] : body.photos;
+  const photos =
+    body.photos === undefined ? (cover ? [cover] : []) : body.photos;
   check(
     Array.isArray(photos) &&
       photos.length <= maxPhotos &&
-      photos[0] === cover &&
+      (photos[0] ?? "") === cover &&
       new Set(photos).size === photos.length &&
       photos.every(
         (v) =>
@@ -127,21 +129,46 @@ export async function metadata(r: Request) {
     tweet = providerId(post || work, "tweet");
   check(!video || youtube, 400, "Periksa tautan YouTube.");
   check(!post || tweet, 400, "Periksa tautan X atau Twitter.");
-  const url =
-    work ||
-    (youtube
-      ? "https://youtu.be/" + youtube
-      : tweet
-        ? "https://x.com/i/web/status/" + tweet
-        : "");
+  const url = work || video || post;
+  const sources = video || post ? [video || null, post || null] : [];
   check(safeLink(url), 400, "Sertakan tautan HTTPS tanpa kredensial.");
-  const fields = [name, category, cover, built, codex, tools, challenge, url];
+  const fields = [
+    name,
+    category,
+    cover || fallbackCover,
+    built,
+    codex,
+    tools,
+    challenge,
+    url,
+  ];
+  const flat = body.photos === undefined && !video && !post;
+  // Always include the source array, even when empty, to distinguish new
+  // receipts from the four-element, provider-ID-only format.
   const payload = JSON.stringify(
-    body.photos === undefined && !video && !post
-      ? fields
-      : [fields, photos, youtube, tweet],
+    flat ? fields : [fields, photos, youtube, tweet, sources],
   );
-  return { revision, key, fields, photos, youtube, tweet, payload };
+  const legacyPayload = () => {
+    if (flat) return payload;
+    const legacyUrl =
+      work ||
+      (youtube
+        ? "https://youtu.be/" + youtube
+        : "https://x.com/i/web/status/" + tweet);
+    const legacyFields = [...fields.slice(0, -1), legacyUrl];
+    return JSON.stringify([legacyFields, photos, youtube, tweet]);
+  };
+  return {
+    revision,
+    key,
+    fields,
+    photos,
+    youtube,
+    tweet,
+    sources,
+    payload,
+    legacyPayload,
+  };
 }
 
 // The client flattens transparency. Accept one lossy VP8 key frame only,

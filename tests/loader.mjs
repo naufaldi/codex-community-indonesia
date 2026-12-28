@@ -294,14 +294,16 @@ export async function checkLoader({
       (p) =>
         p.startsWith("/art/") ||
         p === "/dots/community-dots.webp" ||
-        (baseline ? p === "/dots/poster-felipe.webp" : posters.includes(p)),
+        (baseline
+          ? p === "/dots/poster-felipe.webp"
+          : p === "/dots/codex-id-dot.svg" || posters.includes(p)),
     ),
   );
   if (!baseline) {
     await idle();
     for (const [path, pattern, done] of [
       ["/featured", list, "featured-grid"],
-      ["/projects/demo-game", "**/api/projects/demo-game", "project-detail"],
+      ["/projects/demo-game", "**/api/projects/langit-nusantara", "project-detail"],
       ["/submit", "**/api/session", "login"],
       ["/projects/demo-game/edit", "**/api/session", "login"],
     ]) {

@@ -2,6 +2,7 @@ import { photos, bindPhotos } from "./photos";
 import {
   categories,
   providerId,
+  safeLink,
   type Card,
   type Portfolio,
   type Project,
@@ -97,11 +98,14 @@ async function personalize(items: Card[], project?: Project) {
         if (byId.get(project.id)?.canEdit === 1)
           $(".back", main).insertAdjacentHTML(
             "afterend",
-            '<a class="primary" data-testid="edit-project" href="/projects/' +
+            '<a class="intent" data-testid="edit-project" href="/projects/' +
               project.id +
               '/edit">Edit karya</a>',
           );
-        $(".support").insertAdjacentHTML("beforeend", feature(project));
+        $(project.photos.length <= 1 ? ".details" : ".reading").insertAdjacentHTML(
+          "beforeend",
+          feature(project),
+        );
       }
     } catch {
       if (await active()) sessionError();
@@ -116,10 +120,18 @@ async function personalize(items: Card[], project?: Project) {
       "aria-pressed",
       String(account === "verified" && !!item.voted),
     );
-    b.setAttribute("aria-label", voteLabel(item));
-    $("span", b).textContent = String(item.votes);
+    updateVote(b, item);
     b.disabled = false;
   }
+}
+function updateVote(b: HTMLButtonElement, item: Card) {
+  const label = b.querySelector("b");
+  if (label) label.textContent = item.voted ? "Upvoted" : "Upvote";
+  const action = item.voted
+    ? `Batalkan dukungan untuk ${item.name}, ${item.votes} suara`
+    : voteLabel(item);
+  b.setAttribute("aria-label", label ? `${label.textContent}. ${action}` : action);
+  $("span", b).textContent = String(item.votes);
 }
 const switchNotice =
   '<p class="notice" role="alert" data-testid="browser-switch">Proses masuk terputus karena berpindah browser. Mulai lagi dan selesaikan di browser yang sama.</p>';
@@ -254,7 +266,7 @@ function auth() {
     return;
   }
   dialog.innerHTML = `<div class="row"><h2 id="prompt">${session.maker ? esc(session.maker) : "Masuk ke komunitas"}</h2>${button("×", "close", "close", 'aria-label="Tutup"')}</div>
-${session.maker ? (session.creatorId ? '<a class="primary" href="/creators/' + esc(session.creatorId) + '">Profil saya</a>' : '<a class="primary" href="/submit">Kirim karya</a>') + button("Keluar", "logout") : __LOCAL__ ? `<p>Demo lokal · Pilih akun untuk mencoba galeri dengan data contoh.</p>${button("Ayu Wibowo · Kreator", "maker", "primary")}${button("Bayu Putra · Anggota", "member")}${button("Indah Dewi · Pengelola", "organizer")}` : "<p>Pilih Google untuk mengirim karya atau memberi dukungan.</p>" + button("Lanjutkan dengan Google", "signin", "primary") + privacyLink}
+${session.maker ? (session.creatorId ? '<a class="primary" href="/creators/' + esc(session.creatorSlug ?? session.creatorId) + '">Profil saya</a>' : '<a class="primary" href="/submit">Kirim karya</a>') + button("Keluar", "logout") : __LOCAL__ ? `<p>Demo lokal · Pilih akun untuk mencoba galeri dengan data contoh.</p>${button("Ayu Wibowo · Kreator", "maker", "primary")}${button("Bayu Putra · Anggota", "member")}${button("Indah Dewi · Pengelola", "organizer")}` : "<p>Pilih Google untuk mengirim karya atau memberi dukungan.</p>" + button("Lanjutkan dengan Google", "signin", "primary") + privacyLink}
 <p role="alert"></p>`;
   dialog.dataset.testid = "sign-in-prompt";
   dialog.showModal();
@@ -277,22 +289,63 @@ ${session.maker ? (session.creatorId ? '<a class="primary" href="/creators/' + e
 }
 const collectionLink =
   '<a class="collection-link" href="/featured">Lihat koleksi <span aria-hidden="true">→</span></a>';
-function share(id: string) {
-  return (
-    '<div class="sharing">' +
-    button(
-      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 12v8h16v-8"/></svg> Bagikan' +
-        (profile ? " profil" : collection ? " koleksi" : ""),
-      id,
-      "share",
-    ) +
-    '<output role="status"></output></div>'
+function share(id: string, canonical?: string) {
+  const trigger = button(
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 12v8h16v-8"/></svg>' +
+      (canonical ? "<span>Bagikan</span>" : " Bagikan" + (profile ? " profil" : collection ? " koleksi" : "")),
+    id,
+    "share",
+    canonical ? 'aria-label="Bagikan" title="Bagikan" aria-expanded="false" aria-controls="share-panel"' : "",
   );
+  const output = '<output role="status"></output>';
+  if (!canonical) return `<div class="sharing">${trigger}${output}</div>`;
+  const copy = button(
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg> Salin tautan',
+    "copy-project", "copy",
+  );
+  return `<div class="sharing">${trigger}
+    <div id="share-panel" role="group" aria-label="Bagikan karya" hidden>
+      <div class="copy-row">${copy}${output}</div>
+      <a class="intent" href="https://twitter.com/intent/tweet?url=${encodeURIComponent(canonical)}" target="_blank" rel="noopener noreferrer">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h5.6l4.7 6.4L19 3h2l-6.8 7.6L21.8 21h-5.6l-5.1-7-6.2 7h-2l7.3-8.2L3 3Zm3 1.5 11 15h1.8l-11-15Z" fill-rule="evenodd"/></svg>Bagikan ke X
+      </a>
+    </div>
+  </div>`;
 }
 function bindShare(url: string) {
   let reset: number | undefined,
     attempt = 0;
-  $(".share").onclick = async () => {
+  const trigger = $(".share");
+  const panel = document.getElementById("share-panel");
+  const copy = panel ? $(".copy", panel) : trigger;
+  if (panel) {
+    const group = $(".sharing");
+    const toggle = (open: boolean, keyboard = false) => {
+      panel.hidden = !open;
+      trigger.setAttribute("aria-expanded", String(open));
+      if (open && keyboard) copy.focus({ preventScroll: true });
+      if (!open) {
+        attempt++;
+        clearTimeout(reset);
+        const output = $("output", group);
+        output.replaceChildren();
+        delete output.dataset.testid;
+      }
+    };
+    trigger.onclick = (event) => toggle(!!panel.hidden, event.detail === 0);
+    group.onkeydown = (e) => {
+      if (e.key === "Escape" && !panel.hidden) {
+        toggle(false);
+        trigger.focus();
+      }
+    };
+    const dismiss = (e: Event) => {
+      if (!panel.hidden && !group.contains(e.target as Node)) toggle(false);
+    };
+    document.addEventListener("click", dismiss);
+    document.addEventListener("focusin", dismiss);
+  }
+  copy.onclick = async () => {
     const out = $(".sharing output");
     const turn = ++attempt;
     clearTimeout(reset);
@@ -461,7 +514,7 @@ function gallery() {
 function feature(p: Project) {
   const chosen = p.featured !== null;
   return session.organizer
-    ? '<div class="curation">' +
+    ? '<div class="curation"><h3>Pengelola</h3>' +
         button(
           chosen ? "Hapus dari pilihan" : "Jadikan karya pilihan",
           chosen ? "unfeature" : "feature",
@@ -473,7 +526,7 @@ function feature(p: Project) {
     : "";
 }
 async function portfolio() {
-  if (!/^\/creators\/[a-f0-9]{32}$/.test(path))
+  if (!/^\/creators\/[a-z0-9-]{1,64}$/.test(path))
     throw new Failure(404, "Profil tidak ditemukan.");
   const query = new URLSearchParams();
   for (const page of new URLSearchParams(location.search).getAll("page"))
@@ -482,7 +535,8 @@ async function portfolio() {
     path.slice(1) + (query.size ? "?" + query : ""),
   );
   const page = Number(query.get("page") ?? 1);
-  const link = (n: number) => path + (n > 1 ? "?page=" + n : "");
+  const profilePath = "/creators/" + (creator.creatorSlug ?? creator.creatorId);
+  const link = (n: number) => profilePath + (n > 1 ? "?page=" + n : "");
   document.title = creator.maker + " · Codex Community Indonesia";
   main.innerHTML =
     '<a class="back" href="/">← Galeri</a>' +
@@ -509,27 +563,29 @@ async function portfolio() {
           : "") +
         "</div>"
       : '<section class="empty" data-testid="empty-results"><h2>Halaman ini tidak berisi karya.</h2><a href="' +
-        path +
+        profilePath +
         '">Halaman pertama</a></section>');
   loadCovers();
   void personalize(items);
-  bindShare(location.origin + path);
+  bindShare(location.origin + profilePath);
 }
 async function detail() {
   const p = await publicRead<Project>(path.slice(1));
-  const canonical = location.origin + "/projects/" + p.id;
+  const canonical = location.origin + "/projects/" + (p.slug ?? p.id);
   const players = [
     {
-      key: "youtube",
+      key: "youtube" as const,
       name: "YouTube",
       id: p.youtube,
+      source: p.youtubeUrl,
       link: "https://youtu.be/" + p.youtube,
       src: "https://www.youtube-nocookie.com/embed/" + p.youtube,
     },
     {
-      key: "tweet",
+      key: "tweet" as const,
       name: "X",
       id: p.tweet,
+      source: p.tweetUrl,
       link: "https://x.com/i/web/status/" + p.tweet,
       src:
         "https://platform.twitter.com/embed/Tweet.html?id=" +
@@ -539,31 +595,49 @@ async function detail() {
   ].filter((x) => x.id);
   // Keep a creator's exact link (including timestamps) when it is also the provider fallback.
   const destination = players.find(
-    (x) =>
-      p.url &&
-      providerId(p.url, x.key === "tweet" ? "tweet" : "youtube") === x.id,
+    (x) => p.url && providerId(p.url, x.key) === x.id,
   );
-  const distinct = p.url && !destination;
+  const distinct = safeLink(p.url) && !destination;
+  const sources = players
+    .map(
+      (x) => {
+        const link = x.source && providerId(x.source, x.key) === x.id
+          ? x.source
+          : x === destination ? p.url : x.link;
+        return `<section class="player" id="${x.key}">
+    <h3>${x.key === "tweet" ? "Pos X kreator" : "Video YouTube kreator"}</h3>
+    <div class="actions">${button(x.key === "tweet" ? "Tampilkan pos" : "Putar video", "load-" + x.key)}
+    <a target="_blank" rel="noopener noreferrer" href="${esc(link)}">Buka di ${x.name} ↗</a></div>
+  </section>`;
+      },
+    )
+    .join("");
+  const single = p.photos.length <= 1;
+  const field = (title: string, value: string) =>
+    value ? `<h3>${title}</h3><p>${esc(value)}</p>` : "";
+  const overview = `<div class="actions support">
+${vote(p, true)}
+${distinct ? `<a class="website" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Buka karya<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12 12 4M4.5 4H12v7.5"/></svg></a>` : ""}
+${share("share-project", canonical)}
+</div>
+${!distinct && sources ? `<div class="destinations">${sources}</div>` : ""}
+${field("Tentang karya", p.built)}`;
+  const role = field("Peran Codex", p.codex);
+  const tools = field("Alat", p.tools);
+  const challenge = field("Tantangan", p.challenge);
+  const links = distinct ? sources : "";
+  const reading = single
+    ? `<div class="overview">${overview}</div>
+       <div class="narrative">${role}${challenge}</div>
+       <div class="details">${tools}${links}</div>`
+    : overview + role + tools + challenge + links;
   document.title = p.name + " · Codex Community Indonesia";
   main.innerHTML = `<div class="row"><a class="back" href="/">← Galeri</a></div>
-<section class="detail" data-testid="project-detail">
+<section class="detail${single ? " single" : ""}" data-testid="project-detail">
 <div class="identity"><div class="kicker">${labels[p.category]}${__LOCAL__ && !p.url ? " / Karya contoh" : ""}</div>
-<h1>${esc(p.name)}</h1>${maker(p.maker, p.creatorId)}</div>
+<h1>${esc(p.name)}</h1>${maker(p.maker, p.creatorSlug ?? p.creatorId)}</div>
 ${photos(p)}
-<div class="reading">
-<div class="destinations">${distinct ? `<a class="primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Buka karya ↗</a>` : ""}
-${players.map((x, i) => `<section class="player" id="${x.key}"><div class="actions">${button(x.key === "tweet" ? "Tampilkan pos X" : "Putar video YouTube", "load-" + x.key, !distinct && !i ? "primary" : "")}<a target="_blank" rel="noopener noreferrer" href="${esc(x === destination ? p.url : x.link)}">Buka di ${x.name} ↗</a></div></section>`).join("")}</div>
-<div class="actions support">${vote(p)}<div class="share-group" role="group" aria-label="Bagikan karya">${share("share-project")}<a class="intent" aria-label="Bagikan ke X" title="Bagikan ke X" href="https://twitter.com/intent/tweet?url=${encodeURIComponent(canonical)}" target="_blank" rel="noopener noreferrer"><svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.9 2h3.5l-7.7 8.8L23.8 22h-7.1l-5.6-7.3L4.7 22H1.2l8.3-9.5L.8 2H8l5.1 6.7L18.9 2Zm-1.2 18h1.9L7 3.9H5z"/></svg></a></div></div>
-${[
-  ["Tentang karya", p.built],
-  ["Peran Codex", p.codex],
-  ["Alat", p.tools],
-  ["Tantangan", p.challenge],
-]
-  .filter(([, v]) => v)
-  .map(([title, value]) => "<h3>" + title + "</h3><p>" + esc(value) + "</p>")
-  .join("")}
-</div></section>`;
+<div class="reading">${reading}</div></section>`;
   void personalize([p], p);
   bindShare(canonical);
   bindPhotos(p);
@@ -575,7 +649,7 @@ ${[
       frame.allowFullscreen = true;
       frame.referrerPolicy = "strict-origin-when-cross-origin";
       frame.src = x.src;
-      $("#" + x.key).prepend(frame);
+      $("#" + x.key + " .actions").before(frame);
       trigger.closest("ui-button")!.remove();
       frame.focus({ preventScroll: true });
     };
@@ -617,8 +691,7 @@ main.addEventListener("click", async (e) => {
       return;
     }
     b.setAttribute("aria-pressed", String(!!data.voted));
-    b.setAttribute("aria-label", voteLabel(data));
-    $("span", b).textContent = String(data.votes);
+    updateVote(b, data);
     b.querySelector("span + svg")?.remove();
     if (
       data.voted &&

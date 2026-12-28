@@ -1,3 +1,4 @@
+import { renderTemplates } from "../scripts/build.mjs";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 const before = process.argv.includes("--before"),
@@ -5,6 +6,7 @@ const before = process.argv.includes("--before"),
   phase = before ? "before" : "after";
 const site = "https://codex-idn.faldi-id.chatgpt.site",
   proxyUrl = site + "/__clerk";
+const templates = before ? null : await renderTemplates();
 const assets = before
   ? process.env.GALLERY_BASELINE + "/dist/public"
   : "dist/public";
@@ -179,6 +181,11 @@ try {
         return r.fulfill({ json: { creator, items: [project] } });
       if (["/fixture/saku.webp", "/fixture/ruang.webp"].includes(u.pathname))
         return r.fulfill({ path: "local/art/" + u.pathname.split("/").pop() });
+      if (templates && !u.pathname.includes("."))
+        return r.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: u.pathname === "/privasi" ? templates.privasi : templates.index,
+        });
       return r.fulfill({
         path:
           assets +

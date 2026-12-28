@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import assert from "node:assert/strict";
 import { start, backfill } from "../local/runtime.mjs";
 import { readFile, mkdtemp, mkdir } from "node:fs/promises";
@@ -29,19 +29,27 @@ async function checkPrivacy(sites) {
     const html = await response.text();
     if (method === "HEAD") assert.equal(html, "");
     else {
-      assert.equal(html, await readFile("src/web/privasi.html", "utf8"));
+      const source = await readFile("src/web/privasi.html", "utf8");
+      assert.equal(html.split("<body>")[1], source.split("<body>")[1]);
+      assert.match(
+        html,
+        /rel="canonical" href="https:\/\/codex-idn\.faldi-id\.chatgpt\.site\/privasi"/,
+      );
       assert.match(html, /<html lang="id">/);
       assert.match(html, /<title>Kebijakan Privasi/);
       assert.match(html, /Permintaan penghapusan/);
       assert.match(html, /Kembali ke galeri/);
-      assert.doesNotMatch(html, /<script|app\.js|https?:|\/api\/|__clerk|@/i);
+      assert.doesNotMatch(
+        html,
+        /<script|app\.js|https?:(?!\/\/codex-idn\.faldi-id\.chatgpt\.site\/)|\/api\/|__clerk|@/i,
+      );
     }
   }
   if (sites) {
     const post = await fetch(url, { method: "POST" });
     assert.equal(post.status, 405);
     assert.equal(post.headers.get("allow"), "GET, HEAD");
-    assert.equal(await (await fetch(url + "/other")).text(), home);
+    assert.equal((await fetch(url + "/other")).status, 404);
   }
   console.log(sites ? "Sites" : "Demo", "public privacy GET and HEAD OK");
 }
@@ -186,6 +194,21 @@ try {
   const create = () => api("projects", "POST", a, draft);
   const [p, q] = await Promise.all([create(), create()]);
   assert.ok(p.id && p.id === q.id);
+  assert.deepEqual(p, q);
+  assert.equal(p.slug, "cerita");
+  const named = await api("projects/" + p.slug);
+  assert.deepEqual(named, await api("projects/" + p.id));
+  assert.equal(named.creatorSlug, "ayu-wibowo");
+  assert.equal((await api("session", "GET", a)).creatorSlug, named.creatorSlug);
+  assert.deepEqual(
+    await api("creators/" + named.creatorSlug),
+    await api("creators/" + named.creatorId),
+  );
+  await api("projects/" + p.slug + "/vote", "PUT", a, {}, 404);
+  await api("projects/" + p.slug, "PUT", a, draft, 403);
+  assert.deepEqual(await api("viewer?id=" + p.slug, "GET", a), []);
+  await api("admin/backfill-slugs", "POST", a, {}, 403);
+  await api("admin/backfill-slugs", "POST", "", {}, 401);
   const self = (await api("session", "GET", a)).creatorId;
   assert.match(self, /^[0-9a-f]{32}$/);
   assert.equal((await api("projects/" + p.id)).creatorId, self);
@@ -260,7 +283,7 @@ try {
     }
   assert.deepEqual(
     Object.keys(await api(path)).sort(),
-    "built canEdit category challenge codex cover creatorId photos tweet featured id maker name tools url voted votes"
+    "built canEdit category challenge codex cover creatorId creatorSlug slug photos tweet featured id maker name tools url voted votes"
       .split(" ")
       .sort(),
   );
@@ -431,7 +454,17 @@ try {
   assert.equal(oldImage.headers.get("content-type"), "image/png");
   assert.deepEqual(Buffer.from(await oldImage.arrayBuffer()), png);
 
+  assert.equal(
+    (await api("admin/backfill-slugs", "POST", admin, {})).processed,
+    1,
+  );
+  assert.equal(
+    (await api("admin/backfill-slugs", "POST", admin, {})).processed,
+    0,
+  );
   const target = "projects/legacy";
+  const originalSlug = (await api(target)).slug;
+  assert.ok(originalSlug);
   const edit = {
     ...old,
     photos: [legacy],
@@ -440,7 +473,8 @@ try {
     name: "Cerita baru",
     category: "apps",
     url: "https://example.org",
-    youtube: "https://youtu.be/abcdefghijk",
+    youtube: "https://youtu.be/abcdefghijk?t=42",
+    tweet: "https://x.com/example/status/123?s=20",
   };
   const readOwner = () => api(target, "GET", a);
   assert.equal((await readOwner()).revision, 0);
@@ -512,6 +546,12 @@ try {
   await api(target, "PUT", a, won);
   await api(target, "PUT", a, { ...won, name: "Changed" }, 409);
   const current = await readOwner();
+  assert.equal(current.youtubeUrl, won.youtube);
+  assert.equal(current.tweetUrl, won.tweet);
+  assert.equal(current.url, won.url);
+  await api(target, "PUT", a, { ...won, youtube: won.youtube + "0" }, 409);
+  assert.equal(current.slug, originalSlug);
+  assert.equal((await api("projects/" + originalSlug)).id, "legacy");
   assert.equal(current.canEdit, true);
   assert.equal(current.revision, 1);
   assert.equal(current.name, won.name);
@@ -534,6 +574,7 @@ try {
     cover: draft.cover,
     photos: [draft.cover],
     youtube: "",
+    tweet: "",
   };
   await db.exec(
     "CREATE TRIGGER fail_media BEFORE UPDATE ON media BEGIN SELECT RAISE(ABORT,'rollback'); END;",
@@ -546,6 +587,8 @@ try {
   assert.equal((await api("projects", "POST", a, old)).id, "legacy");
   assert.deepEqual(await invariants(), original);
   assert.equal((await readOwner()).name, "Final");
+  assert.equal((await readOwner()).youtubeUrl, undefined);
+  assert.equal((await readOwner()).tweetUrl, undefined);
   assert.equal((await readOwner()).youtube, undefined);
   assert.equal((await readOwner()).tweet, undefined);
   assert.deepEqual((await readOwner()).photos, [draft.cover]);
@@ -554,6 +597,86 @@ try {
   );
   await db.exec("DELETE FROM projects WHERE id='legacy'");
   console.log("AC6 legacy payload replay and original PNG GET OK");
+  {
+    const url = "https://youtu.be/abcdefghijk";
+    const publish = {
+      ...draft,
+      url,
+      photos: [draft.cover],
+      requestKey: crypto.randomUUID(),
+    };
+    const saved = await api("projects", "POST", a, publish);
+    const path = "projects/" + saved.id;
+    const update = {
+      ...publish,
+      name: "Updated",
+      revision: 0,
+      requestKey: crypto.randomUUID(),
+    };
+    await api(path + "/vote", "PUT", b);
+    await api(path, "PUT", a, update);
+    const youtube = url + "?t=42";
+    // A new receipt without dedicated links must never match via the old format.
+    await api("projects", "POST", a, { ...publish, youtube }, 409);
+    await api(path, "PUT", a, { ...update, youtube }, 409);
+
+    // Pre-upgrade metadata synthesized the short URL and stored only provider IDs.
+    const receipt = (body) =>
+      JSON.stringify([
+        [
+          body.name,
+          body.category,
+          body.cover,
+          body.built,
+          body.codex,
+          "",
+          "",
+          url,
+        ],
+        body.photos,
+        "abcdefghijk",
+        null,
+      ]);
+    const hash = createHash("sha256")
+      .update(JSON.stringify([update.revision, receipt(update)]))
+      .digest("hex");
+    await db.batch([
+      db
+        .prepare("UPDATE projects SET payload=? WHERE id=?")
+        .bind(receipt(publish), saved.id),
+      db
+        .prepare("UPDATE project_edits SET digest=? WHERE project=?")
+        .bind(hash, saved.id),
+    ]);
+    const state = () =>
+      db
+        .prepare(
+          `SELECT payload,digest,attempt,revision,
+        (SELECT count(*) FROM projects) AS projects,
+        (SELECT count(*) FROM mcp_outbox) AS events
+        FROM projects JOIN project_edits ON project=id WHERE id=?`,
+        )
+        .bind(saved.id)
+        .first();
+    const before = await state();
+    assert.equal(before.revision, 1);
+    const originalPost = { ...publish, url: "", youtube };
+    const originalEdit = { ...update, youtube };
+    for (const [route, method, body] of [
+      ["projects", "POST", originalPost],
+      [path, "PUT", originalEdit],
+    ]) {
+      assert.deepEqual(await api(route, method, a, body), saved);
+      await api(route, method, a, { ...body, name: "Changed" }, 409);
+    }
+    await api(path, "PUT", a, { ...originalEdit, revision: 1 }, 409);
+    assert.deepEqual(await state(), before);
+    assert.equal((await api(path)).votes, 1);
+    await db.prepare("DELETE FROM projects WHERE id=?").bind(saved.id).run();
+    console.log(
+      "AC4 pre-upgrade POST and PUT replay, conflicts and unchanged state OK",
+    );
+  }
   const initial = await count();
   const headers = {
     "content-type": "image/webp",
@@ -653,6 +776,14 @@ try {
   await db.prepare("DELETE FROM projects WHERE id=?").bind(raceId).run();
   const detail = await api("projects/" + winner.id);
   assert.deepEqual(detail.photos, photos);
+  assert.equal(detail.youtubeUrl, multi.youtube);
+  await api(
+    "projects",
+    "POST",
+    a,
+    { ...multi, youtube: multi.youtube + "0" },
+    409,
+  );
   assert.equal(detail.youtube, "abcdefghijk");
   assert.equal(detail.tweet, "123");
   const stored = await fetch(server.origin + one.cover);
@@ -729,6 +860,8 @@ try {
       api("projects", "POST", admin, x),
     ),
   );
+  assert.equal(new Set(posts.map((x) => x.slug)).size, 2);
+  await api("projects/" + posts[0].slug + "/feature", "PUT", admin, {}, 404);
   const organizer = (await api("session", "GET", admin)).creatorId;
   assert.notEqual(organizer, self);
   assert.deepEqual(
@@ -789,7 +922,11 @@ try {
   for (const page of [1, 2, 3, 4]) {
     const profile = await api(route + "?page=" + page + "&category=video");
     assert.deepEqual(Object.keys(profile).sort(), ["creator", "items", "more"]);
-    assert.deepEqual(profile.creator, { creatorId, maker: "Sample" });
+    assert.deepEqual(profile.creator, {
+      creatorId,
+      creatorSlug: (await api("projects/work-01")).creatorSlug,
+      maker: "Sample",
+    });
     assert.equal(profile.items.length, [24, 24, 1, 0][page - 1]);
     assert.equal(profile.more, page < 3);
     assert.doesNotMatch(
@@ -799,7 +936,7 @@ try {
     for (const work of profile.items) {
       assert.deepEqual(
         Object.keys(work).sort(),
-        "category cover creatorId featured id maker name voted votes".split(
+        "category cover creatorId creatorSlug featured id maker name slug voted votes".split(
           " ",
         ),
       );
@@ -846,7 +983,7 @@ try {
   const plan = (
     await server.db
       .prepare("EXPLAIN QUERY PLAN " + portfolioQuery)
-      .bind("", creatorId, 0)
+      .bind("", creatorId, creatorId, 0)
       .all()
   ).results
     .map((x) => x.detail)
@@ -913,19 +1050,24 @@ try {
   assert.equal((await api("creators/" + sample)).items[0].id, "sample");
   for (const [path, type] of Object.entries({
     "/": "text/html",
-    ["/creators/" + sample]: "text/html",
-    "/projects/sample": "text/html",
+    "/creators/sample": "text/html",
+    "/projects/test": "text/html",
     "/projects/sample/edit": "text/html",
     "/submit": "text/html",
     "/featured": "text/html",
     "/web.css": "text/css",
     "/style.css": "text/css",
     "/app.js": "text/javascript",
+    "/favicon.svg": "image/svg+xml",
+    "/favicon-32.png": "image/png",
+    "/apple-touch-icon.png": "image/png",
+    "/og-card.png": "image/png",
     "/events/community.webp": "image/webp",
     "/events/devday.webp": "image/webp",
     "/events/astra.webp": "image/webp",
     "/events/build-week.webp": "image/webp",
     "/events/jakarta.webp": "image/webp",
+    "/dots/codex-id-dot.svg": "image/svg+xml",
     "/dots/community-dots.webp": "image/webp",
     "/dots/poster-alfred.webp": "image/webp",
     "/dots/poster-iggy.webp": "image/webp",
@@ -936,19 +1078,30 @@ try {
     assert.equal(response.status, 200);
     assert.ok(response.headers.get("content-type").startsWith(type));
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
-    if (type === "image/webp")
+    if (type.startsWith("image/"))
       assert.equal(
         response.headers.get("cache-control"),
         "public, max-age=86400",
       );
     const contents = Buffer.from(await response.arrayBuffer());
-    assert.deepEqual(
-      contents,
-      await readFile(
-        "dist/public" + (type === "text/html" ? "/index.html" : path),
-      ),
-    );
+    if (type === "text/html") {
+      const html = contents.toString();
+      assert.match(html, /class="dots-loader"/);
+      assert.match(html, /src="\/app\.js"/);
+      assert.match(html, /src="\/dots\/codex-id-dot\.svg"/);
+      if (path.endsWith("/edit") || path === "/submit")
+        assert.match(html, /name="robots" content="noindex/);
+      else
+        assert.ok(
+          html.includes(
+            'rel="canonical" href="https://codex-idn.faldi-id.chatgpt.site' +
+              path +
+              '"',
+          ),
+        );
+    } else assert.deepEqual(contents, await readFile("dist/public" + path));
   }
+  assert.equal((await fetch(server.origin + "/og-card.svg")).status, 404);
   assert.equal((await fetch(server.origin + "/dots/missing.webp")).status, 404);
   assert.equal((await fetch(server.origin + "/art/gema.webp")).status, 404);
   const jwt = (changes = {}, cat = "cl_B7d4PD111AAA") => {
@@ -979,6 +1132,23 @@ try {
       sign("RSA-SHA256", Buffer.from(raw), privateKey).toString("base64url")
     );
   };
+  // Simulate an upgrade with published creators on the signed Sites binding.
+  await server.db.exec("DELETE FROM project_slugs WHERE project='sample'");
+  await server.db.exec("DELETE FROM creator_slugs WHERE owner='test'");
+  for (const [claims, status, processed] of [
+    [{ sub: "user_other" }, 403],
+    [{}, 200, 2],
+    [{}, 200, 0],
+  ]) {
+    const result = await api("admin/backfill-slugs", "POST", "", {}, status, {
+      Authorization: "Bearer " + jwt(claims),
+    });
+    if (status === 200) assert.equal(result.processed, processed);
+  }
+  assert.equal((await api("projects/test")).creatorSlug, "sample");
+  console.log(
+    "Signed Sites organizer backfill, non-organizer rejection and replay OK",
+  );
   const staged = await api("covers", "POST", "", cover, 200, {
     "content-type": "image/webp",
     Authorization: "Bearer " + jwt(),

@@ -4,6 +4,8 @@ export type Category = (typeof categories)[number];
 export type Card = {
   id: string;
   maker: string;
+  slug?: string | null;
+  creatorSlug?: string | null;
   creatorId?: string | null;
   name: string;
   category: Category;
@@ -14,7 +16,7 @@ export type Card = {
   codexExcerpt?: string;
 };
 export type Portfolio = {
-  creator: { creatorId: string; maker: string };
+  creator: { creatorSlug?: string | null; creatorId: string; maker: string };
   items: Card[];
   more: boolean;
 };
@@ -29,15 +31,20 @@ export type Project = Card & {
   photos: string[];
   youtube?: string;
   tweet?: string;
+  youtubeUrl?: string;
+  tweetUrl?: string;
 };
 export type Session = {
   maker?: string;
   creatorId?: string;
+  creatorSlug?: string | null;
   organizer?: boolean;
   publishableKey?: string;
   proxyUrl?: string;
 };
 
+export const fallbackCover = "/dots/community-dots.webp";
+export const autoCoverPrefix = "/api/covers/auto/";
 export const maxPhotos = 6;
 export function safeLink(raw: string) {
   if (

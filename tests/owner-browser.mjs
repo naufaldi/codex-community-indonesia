@@ -94,8 +94,8 @@ try {
       "codex",
       "Codex membantu menguji navigasi keyboard dan menyusun tampilan peta.",
     );
-    await fill("youtube", "https://youtu.be/abcdefghijk");
-    await fill("tweet", "https://x.com/i/web/status/123");
+    await fill("youtube", "https://youtu.be/abcdefghijk?t=42");
+    await fill("tweet", "https://x.com/example/status/123?s=20");
     await fill("tools", "TypeScript");
     await fill("challenge", "Menjaga peta tetap cepat.");
     await input("cover").setInputFiles([
@@ -119,7 +119,7 @@ try {
     const openEditor = async () => {
       await test("edit-project").press("Enter");
       await see("submit-project");
-      assert.equal(page.url(), url + "/edit");
+      assert.equal(page.url(), origin + "/projects/" + initial.id + "/edit");
       assert.ok(
         await page
           .locator("h1")
@@ -148,11 +148,11 @@ try {
     assert.equal(await input("url").inputValue(), "");
     assert.equal(
       await input("tweet").inputValue(),
-      "https://x.com/i/web/status/123",
+      "https://x.com/example/status/123?s=20",
     );
     assert.equal(
       await input("youtube").inputValue(),
-      "https://youtu.be/abcdefghijk",
+      "https://youtu.be/abcdefghijk?t=42",
     );
     assert.deepEqual(
       await page
@@ -215,7 +215,7 @@ try {
     assert.equal(await page.evaluate(() => window.encodes), 1);
     await capture("mixed", true);
     await page.route(
-      projectURL,
+      origin + "/api/projects/" + initial.id,
       async (route) => {
         if (route.request().method() !== "PUT") return route.continue();
         const result = await route.fetch();
@@ -255,7 +255,11 @@ try {
     await openEditor();
     for (let i = 0; i < 3; i++) await click("remove");
     await click("submit-project");
-    await see("form-error");
+    await see("project-detail");
+    const withoutPhotos = await read();
+    assert.deepEqual(withoutPhotos.photos, []);
+    assert.equal(withoutPhotos.cover, "/dots/community-dots.webp");
+    await openEditor();
     await input("cover").setInputFiles("local/art/langit.webp");
     await test("thumbnail").waitFor();
     await click("submit-project");

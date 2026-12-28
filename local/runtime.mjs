@@ -2,12 +2,16 @@ import { Miniflare } from "miniflare";
 import { readdir, readFile } from "node:fs/promises";
 import { bundle } from "../scripts/build.mjs";
 import { seed } from "./seed.mjs";
+import { backfillSlugs } from "../src/worker/slug.ts";
 export async function backfill(db) {
   const sql = await readFile(
     new URL("./backfill-creators.sql", import.meta.url),
     "utf8",
   );
   await db.prepare(sql).run();
+  while (await backfillSlugs(db)) {
+    /* drain bounded batches locally */
+  }
 }
 export async function start({
   outboundService,
@@ -40,9 +44,9 @@ export async function start({
           directory: dir + "/public",
           routerConfig: {
             has_user_worker: true,
-            static_routing: { user_worker: ["/api/*"] },
+            static_routing: { user_worker: ["/api", "/api/*"] },
           },
-          assetConfig: { not_found_handling: "single-page-application" },
+          assetConfig: { not_found_handling: "none" },
         },
   });
   try {

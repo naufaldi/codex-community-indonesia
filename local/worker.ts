@@ -1,3 +1,5 @@
+import { servePage, type Templates } from "../src/worker/seo";
+declare const __TEMPLATES__: Templates;
 ﻿import { api, reply } from "../src/worker/api";
 import { check, json } from "../src/worker/input";
 const accounts = {
@@ -47,8 +49,10 @@ const worker = api(
 );
 export default {
   fetch(r: Request, e: Parameters<typeof worker.fetch>[1]) {
-    return ["127.0.0.1", "localhost"].includes(new URL(r.url).hostname)
+    const { hostname, pathname } = new URL(r.url);
+    if (!["127.0.0.1", "localhost"].includes(hostname)) return reply({}, 403);
+    return pathname === "/api" || pathname.startsWith("/api/")
       ? worker.fetch(r, e)
-      : reply({}, 403);
+      : servePage(r, e.DB, __TEMPLATES__);
   },
 };

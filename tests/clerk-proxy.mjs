@@ -1,4 +1,5 @@
-﻿import assert from "node:assert/strict";
+import { renderTemplates } from "../scripts/build.mjs";
+import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { Miniflare } from "miniflare";
 import { build } from "esbuild";
@@ -37,7 +38,7 @@ export default {async fetch(input){
  const calls=[];
  if(env.CLERK_JWT_KEY){
    env.DB={prepare(sql){
-     if(!sql.startsWith("SELECT creatorId FROM creators"))throw Error("unexpected query");
+     if(!sql.startsWith("SELECT creatorId,(SELECT slug FROM creator_slugs"))throw Error("unexpected query");
      return {bind(owner){
        if(owner!=="user_fixture")throw Error("unexpected owner");
        return {first:async()=>null};
@@ -67,7 +68,11 @@ export default {async fetch(input){
   format: "esm",
   conditions: ["worker", "workerd"],
   external: ["node:*"],
-  define: { __ASSETS__: "{}", "process.env.NODE_ENV": '"test"' },
+  define: {
+    __ASSETS__: "{}",
+    __TEMPLATES__: JSON.stringify(await renderTemplates()),
+    "process.env.NODE_ENV": '"test"',
+  },
 });
 const mf = new Miniflare({
   host: "127.0.0.1",

@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Codex Community Indonesia social card">
+  <defs>
+    <!-- Crisp gallery architectural dot grid (clean 40px rhythm) -->
+    <pattern id="og-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <circle cx="20" cy="20" r="1.1" fill="#0d0d0d" opacity="0.06"/>
+    </pattern>
+
+    <!-- Soft editorial blue stage glow behind mascot -->
+    <radialGradient id="stage-glow" cx="50%" cy="48%" r="50%">
+      <stop offset="0%" stop-color="#dbeafe" stop-opacity="0.88"/>
+      <stop offset="58%" stop-color="#eff6ff" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Ground shadow under mascot -->
+    <radialGradient id="mascot-shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0a39a6" stop-opacity="0.2"/>
+      <stop offset="58%" stop-color="#1458e5" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#1458e5" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Mascot reusable shape & gradients (matching codex-id-dot.svg) -->
+    <path id="og-b" d="M58 14 C71 13, 81 18, 86 27 C96 27, 106 34, 108 45 C115 54, 114 67, 106 76 C109 88, 102 101, 90 105 C83 114, 68 117, 57 112 C45 117, 30 112, 25 101 C14 96, 9 83, 14 71 C7 60, 10 46, 20 39 C22 27, 33 19, 44 20 C48 16, 53 14, 58 14 Z"/>
+    <clipPath id="og-c"><use href="#og-b"/></clipPath>
+    <radialGradient id="og-body" cx="38%" cy="32%" r="68%" fx="34%" fy="28%">
+      <stop offset="0%" stop-color="#64c6ff"/>
+      <stop offset="32%" stop-color="#2894ff"/>
+      <stop offset="72%" stop-color="#145ce8"/>
+      <stop offset="100%" stop-color="#0a39a6"/>
+    </radialGradient>
+    <radialGradient id="og-sheen" cx="34%" cy="23%" r="44%">
+      <stop offset="0%" stop-color="#d4f2ff" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#7cd0ff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#2894ff" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-bounce" cx="24%" cy="80%" r="42%">
+      <stop offset="0%" stop-color="#7cd4ff" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#145ce8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-cheek" cx="84%" cy="56%" r="24%">
+      <stop offset="0%" stop-color="#8cd9ff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#145ce8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="og-rim" cx="50%" cy="46%" r="54%">
+      <stop offset="77%" stop-color="#082a7a" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#072266" stop-opacity="0.32"/>
+    </radialGradient>
+    <linearGradient id="og-sh" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#061f5c" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#061f5c" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="og-red" x1="8%" y1="30%" x2="94%" y2="70%">
+      <stop offset="0%" stop-color="#b91c1c"/>
+      <stop offset="22%" stop-color="#e11d48"/>
+      <stop offset="52%" stop-color="#f43f5e"/>
+      <stop offset="82%" stop-color="#dc2626"/>
+      <stop offset="100%" stop-color="#9f1239"/>
+    </linearGradient>
+    <linearGradient id="og-wht" x1="8%" y1="30%" x2="94%" y2="70%">
+      <stop offset="0%" stop-color="#cbd5e1"/>
+      <stop offset="22%" stop-color="#f8fafc"/>
+      <stop offset="52%" stop-color="#ffffff"/>
+      <stop offset="82%" stop-color="#f1f5f9"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="og-tr" x1="0%" y1="20%" x2="100%" y2="80%">
+      <stop offset="0%" stop-color="#be123c"/>
+      <stop offset="48%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#fb7185"/>
+    </linearGradient>
+    <linearGradient id="og-tw" x1="0%" y1="20%" x2="100%" y2="80%">
+      <stop offset="0%" stop-color="#cbd5e1"/>
+      <stop offset="40%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#e2e8f0"/>
+    </linearGradient>
+    <linearGradient id="og-knot" x1="18%" y1="15%" x2="86%" y2="88%">
+      <stop offset="0%" stop-color="#fb7185"/>
+      <stop offset="48%" stop-color="#e11d48"/>
+      <stop offset="100%" stop-color="#9f1239"/>
+    </linearGradient>
+    <linearGradient id="og-eye" x1="30%" y1="10%" x2="70%" y2="95%">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="45%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Crisp gallery canvas -->
+  <rect width="1200" height="630" fill="#ffffff"/>
+
+  <!-- Subtle architectural dot matrix -->
+  <rect x="32" y="32" width="1136" height="566" rx="20" fill="url(#og-grid)"/>
+
+  <!-- Clean editorial outer hairline frame -->
+  <rect x="32" y="32" width="1136" height="566" rx="20" fill="none" stroke="#e5e7eb" stroke-width="1.5"/>
+
+  <!-- Subtle top Merah-Putih + Codex Blue accent bar -->
+  <rect x="76" y="32" width="68" height="4" rx="2" fill="#e11d48"/>
+  <rect x="148" y="32" width="38" height="4" rx="2" fill="#1458e5"/>
+
+  <!-- Right-side editorial mascot stage -->
+  <g id="mascot-stage">
+    <circle cx="910" cy="306" r="245" fill="url(#stage-glow)"/>
+    <circle cx="910" cy="306" r="198" fill="#ffffff" fill-opacity="0.72" stroke="#dbe7ff" stroke-width="1.5"/>
+    <circle cx="910" cy="306" r="224" fill="none" stroke="#1458e5" stroke-opacity="0.14" stroke-width="1.25" stroke-dasharray="6 8"/>
+
+    <!-- Minimal editorial registration marks -->
+    <g stroke="#0d0d0d" stroke-opacity="0.16" stroke-width="1.5" stroke-linecap="round">
+      <line x1="910" y1="68" x2="910" y2="78"/>
+      <line x1="910" y1="534" x2="910" y2="544"/>
+      <line x1="672" y1="306" x2="682" y2="306"/>
+      <line x1="1138" y1="306" x2="1148" y2="306"/>
+    </g>
+
+    <!-- Soft grounded shadow beneath the floating Dot -->
+    <ellipse cx="904" cy="488" rx="124" ry="20" fill="url(#mascot-shadow)"/>
+
+    <!-- Dominant large blue Dot mascot (~394px) -->
+    <g transform="translate(714 104) scale(3.08)">
+      <path d="M97 38 C107 40, 117 46, 124 55 C120 59, 114 60, 108 58 C102 53, 97 47, 92 43 Z" fill="url(#og-tw)" stroke="#94a3b8" stroke-width="0.75" stroke-linejoin="round"/>
+      <path d="M95 31 C106 26, 118 27, 126 33 C123 39, 118 43, 110 42 C104 40, 99 39, 93 37 Z" fill="url(#og-tr)"/>
+      <path d="M99 33 C107 30.8, 114 31, 121 34.5" fill="none" stroke="#fda4af" stroke-width="1.2" stroke-linecap="round" opacity="0.6"/>
+
+      <use href="#og-b" fill="url(#og-body)"/>
+      <use href="#og-b" fill="url(#og-sheen)"/>
+      <use href="#og-b" fill="url(#og-bounce)"/>
+      <use href="#og-b" fill="url(#og-cheek)"/>
+      <use href="#og-b" fill="url(#og-rim)"/>
+
+      <g clip-path="url(#og-c)">
+        <path d="M11 56 C40 43, 75 37, 112 42 L112 49 C75 44, 40 50, 11 63 Z" fill="url(#og-sh)"/>
+        <path d="M11 49 C40 36, 75 30, 111 35 L111 44 C75 39, 40 45, 11 58 Z" fill="url(#og-wht)"/>
+        <path d="M10 39 C39 26, 74 20, 111 25 L111 36 C74 31, 39 37, 10 50 Z" fill="url(#og-red)"/>
+        <path d="M18 39 C44 29, 73 24, 102 27" fill="none" stroke="#fda4af" stroke-width="1.2" stroke-linecap="round" opacity="0.52"/>
+        <path d="M12 49.5 C40 36.5, 75 30.5, 110 35.5" fill="none" stroke="#9f1239" stroke-width="0.8" opacity="0.32"/>
+      </g>
+
+      <path d="M89 35 C92 31, 99 30, 103 34 C105 37, 103 42, 98 43 C93 44, 88 41, 89 35 Z" fill="#072266" opacity="0.22"/>
+      <path d="M90 36 C93 34, 99 34, 103 37 C104 40, 101 43.5, 96 43.5 C91.5 43.5, 89 40, 90 36 Z" fill="url(#og-wht)" stroke="#cbd5e1" stroke-width="0.6"/>
+      <path d="M89 31.5 C92.5 28.5, 99.5 28, 103 31.5 C104.5 34.5, 103 38.5, 99 39.5 C94 40.5, 88.5 37.5, 89 31.5 Z" fill="url(#og-knot)"/>
+      <path d="M92 32.5 C95 30.8, 98.5 30.8, 101 32" fill="none" stroke="#fecdd3" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+
+      <g transform="translate(48 67) rotate(-6)">
+        <rect x="-7.1" y="-11.4" width="14.2" height="22.8" rx="7.1" fill="#0a39a6" opacity="0.26"/>
+        <rect x="-6.5" y="-11" width="13" height="21.5" rx="6.5" fill="url(#og-eye)"/>
+        <ellipse cx="-2.1" cy="-5.2" rx="2.3" ry="3.2" transform="rotate(-12 -2.1 -5.2)" fill="#ffffff" opacity="0.95"/>
+        <circle cx="2.2" cy="5.4" r="1.2" fill="#7dd3fc" opacity="0.5"/>
+      </g>
+      <g transform="translate(76 64) rotate(-6)">
+        <rect x="-7.1" y="-11.4" width="14.2" height="22.8" rx="7.1" fill="#0a39a6" opacity="0.26"/>
+        <rect x="-6.5" y="-11" width="13" height="21.5" rx="6.5" fill="url(#og-eye)"/>
+        <ellipse cx="-2.1" cy="-5.2" rx="2.3" ry="3.2" transform="rotate(-12 -2.1 -5.2)" fill="#ffffff" opacity="0.95"/>
+        <circle cx="2.2" cy="5.4" r="1.2" fill="#7dd3fc" opacity="0.5"/>
+      </g>
+    </g>
+  </g>
+
+  <!-- Left-column editorial typography -->
+  <g id="editorial-copy">
+    <!-- Tightly balanced top kicker pill -->
+    <g transform="translate(76 86)">
+      <rect x="0" y="0" width="174" height="36" rx="18" fill="#f9f9f9" stroke="#e5e7eb" stroke-width="1.25"/>
+      <path d="M18 18 A6 6 0 0 1 30 18 Z" fill="#e11d48"/>
+      <path d="M18 18 A6 6 0 0 0 30 18 Z" fill="#ffffff" stroke="#cbd5e1" stroke-width="0.7"/>
+      <text x="40" y="22.5" font-family="'JetBrains Mono', monospace" font-size="13" font-weight="700" letter-spacing="1.6" fill="#0d0d0d">GALERI KARYA</text>
+    </g>
+
+    <!-- Primary bold headline: Codex Community -->
+    <text x="74" y="232" font-family="'Segoe UI', system-ui, sans-serif" font-size="90" font-weight="700" letter-spacing="-2.5" fill="#0d0d0d">Codex</text>
+    <text x="74" y="320" font-family="'Segoe UI', system-ui, sans-serif" font-size="90" font-weight="700" letter-spacing="-2.5" fill="#0d0d0d">Community</text>
+
+    <!-- Tightly balanced Indonesia lockup -->
+    <g transform="translate(76 352)">
+      <rect x="0" y="0" width="232" height="46" rx="10" fill="#0d0d0d"/>
+      <rect x="16" y="13" width="6" height="10" rx="1.5" fill="#e11d48"/>
+      <rect x="16" y="23" width="6" height="10" rx="1.5" fill="#ffffff"/>
+      <text x="34" y="31.5" font-family="'JetBrains Mono', monospace" font-size="25" font-weight="700" letter-spacing="4" fill="#ffffff">INDONESIA</text>
+    </g>
+
+    <!-- Editorial description -->
+    <text x="76" y="450" font-family="'Segoe UI', system-ui, sans-serif" font-size="24" font-weight="400" fill="#5d5d5d">Lihat cara kreator Indonesia memakai Codex</text>
+    <text x="76" y="484" font-family="'Segoe UI', system-ui, sans-serif" font-size="24" font-weight="400" fill="#5d5d5d">untuk membuat game, video, situs, dan aplikasi.</text>
+
+    <!-- Bottom editorial metadata footer -->
+    <line x1="76" y1="534" x2="606" y2="534" stroke="#e5e7eb" stroke-width="1.25"/>
+    <text x="76" y="564" font-family="JetBrains Mono, monospace" font-size="17" font-weight="500" letter-spacing=".2" fill="#1458e5">codex-idn.faldi-id.chatgpt.site</text>
+  </g>
+</svg>

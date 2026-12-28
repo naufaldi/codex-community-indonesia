@@ -2,3 +2,22 @@
   Referrer-Policy: strict-origin-when-cross-origin
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
+  Allow: GET, HEAD
+/dots/*
+  Cache-Control: public, max-age=86400
+/events/*
+  Cache-Control: public, max-age=86400
+/favicon.svg
+  Cache-Control: public, max-age=86400
+/favicon-32.png
+  Cache-Control: public, max-age=86400
+/apple-touch-icon.png
+  Cache-Control: public, max-age=86400
+/og-card.png
+  Cache-Control: public, max-age=86400
+/app.js
+  Cache-Control: no-cache
+/style.css
+  Cache-Control: no-cache
+/web.css
+  Cache-Control: no-cache

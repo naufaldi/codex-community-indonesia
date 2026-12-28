@@ -1,6 +1,8 @@
 import { artwork, candidates, resolveSource } from "./automatic";
 import {
   categories,
+  autoCoverPrefix,
+  fallbackCover,
   maxCover,
   maxPhotos,
   safeLink,
@@ -13,7 +15,7 @@ import { $, main, button, card, labels, errorText, esc } from "./ui";
 export function submission(wave: Element, project?: Project) {
   const maker = session.maker;
   if (!maker) throw new Failure(401, "Masuk untuk melanjutkan.");
-  const detail = "/projects/" + project?.id;
+  const detail = "/projects/" + (project?.slug ?? project?.id);
   main.innerHTML = project
     ? '<a class="back" href="' +
       detail +
@@ -27,22 +29,23 @@ export function submission(wave: Element, project?: Project) {
     requirement: "required" | "optional" | "group" = "required",
   ) => {
     const attrs = `name="${key}" placeholder="${placeholder}" maxlength="${max}" ${requirement === "required" ? "required" : ""}`;
-    return `<label>${title} ${requirement === "optional" ? "<span>(opsional)</span>" : ""}${max === 3000 ? '<ui-textarea><textarea rows="3" data-slot="textarea" ' + attrs + "></textarea></ui-textarea>" : '<ui-input><input data-slot="input" ' + attrs + "></ui-input>"}</label>`;
+    return `<label>${title} ${requirement === "group" ? "" : requirement === "optional" ? "<span>(opsional)</span>" : "<span>(wajib)</span>"}${max === 3000 ? '<ui-textarea><textarea rows="3" data-slot="textarea" ' + attrs + "></textarea></ui-textarea>" : '<ui-input><input data-slot="input" ' + attrs + "></ui-input>"}</label>`;
   };
   main.insertAdjacentHTML(
     "beforeend",
     `<form novalidate><div class="submission"><fieldset>
 <div class="pair">${field("name", "Nama karya", "Judul karyamu", 100)}
-<label>Kategori<select name="category" required><option value="" disabled selected>Pilih kategori</option>${categories.map((c) => '<option value="' + c + '">' + labels[c] + "</option>").join("")}</select></label></div>
-<fieldset class="links"><legend>Tautan <span>Isi minimal satu tautan. Tanpa foto, galeri akan memeriksa tautan YouTube atau X untuk membuat sampul.</span></legend>
+<label>Kategori <span>(wajib)</span><select name="category" required><option value="" disabled selected>Pilih kategori</option>${categories.map((c) => '<option value="' + c + '">' + labels[c] + "</option>").join("")}</select></label></div>
+<fieldset class="links"><legend>Tautan <span>(wajib)</span><span class="link-hint">Isi setidaknya satu tautan HTTPS di bawah ini.</span></legend>
 ${field("url", "Tautan karya", "https://", 2048, "group")}
 ${field("youtube", "Video YouTube", "https://youtu.be/…", 2048, "group")}
-${field("tweet", "Pos X", "https://x.com/…/status/…", 2048, "group")}
+${field("tweet", "Pos X (Twitter)", "https://x.com/…/status/…", 2048, "group")}
 </fieldset>
 <section class="drop" aria-labelledby="photo-title">
-<div class="row"><strong id="photo-title">Foto karya <span id="photo-count"></span></strong>
-<label class="picker" data-slot="button"><span id="pick-text"></span><input type="file" multiple name="cover" aria-label="Tambah foto karya" aria-required="true" aria-describedby="photo-hint photo-error" accept="image/jpeg,image/png,image/webp"></label></div>
+<div class="row"><strong id="photo-title">Foto karya <span>(opsional)</span> <span id="photo-count"></span></strong>
+<label class="picker" data-slot="button"><span id="pick-text"></span><input type="file" multiple name="cover" aria-label="Tambah foto karya" aria-describedby="photo-hint photo-note photo-error" accept="image/jpeg,image/png,image/webp"></label></div>
 <div id="photo-hint"></div>
+<div id="photo-note">Tanpa foto, galeri menampilkan pratinjau tautan atau sampul sementara.${project ? "" : " Saat karya terbit, Dots yang terhubung bisa memasang ilustrasi sebagai sampul. Kamu bisa mengganti atau menghapusnya saat mengedit karya."}</div>
 <div class="automatic" hidden><img hidden alt="Sampul otomatis"><span role="status"></span>${button("Coba lagi", "retry-cover")}</div>
 <div data-testid="photo-list" role="group" aria-label="Pilih foto untuk diatur"></div>
 <div class="photo-empty"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.5"/><path d="m4 18 5-4 3 2 4-5 5 6"/></svg>Tarik foto ke sini atau pilih Tambah foto.</div>
@@ -62,7 +65,7 @@ ${field("codex", "Peran Codex", "Bagaimana Codex membantumu? Ceritakan satu cont
 ${field("tools", "Alat", "Misalnya TypeScript, Blender", 300, "optional")}
 ${field("challenge", "Tantangan", "Apa bagian tersulitnya?", 3000, "optional")}
 
-${project ? "" : `<label class="check"><input type="checkbox" required name="own" data-testid="own-work"> Ini karya saya dan boleh dipublikasikan atas nama ${esc(maker)}.</label>`}
+${project ? "" : `<label class="check"><input type="checkbox" required name="own" data-testid="own-work"> <span class="consent">Ini karya saya dan boleh dipublikasikan atas nama ${esc(maker)}. <span>(wajib)</span></span></label>`}
 </fieldset><p role="alert"></p><span role="status" id="publish-status" class="sr"></span><div class="actions"><ui-button><button data-slot="button" type="submit" class="primary" data-testid="submit-project">${project ? "Simpan perubahan" : "Terbitkan karya"}</button></ui-button>${project ? '<a class="intent" href="' + detail + '">Batal</a>' : ""}</div></div>
 <aside><div class="kicker">Pratinjau</div><div id="preview"></div></aside></form>`,
   );
@@ -83,7 +86,9 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
   };
   const photos: Photo[] =
     project?.photos
-      .filter((url) => !url.startsWith("/api/covers/auto/"))
+      .filter(
+        (url) => !url.startsWith(autoCoverPrefix) && url !== fallbackCover,
+      )
       .map((url, i) => ({
         name: "Foto tersimpan " + (i + 1),
         cover: url,
@@ -98,12 +103,21 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
       ? "https://x.com/i/web/status/" + project.tweet
       : "";
     // Publication may have synthesized the primary link from either media field.
-    const url = [youtube, tweet].includes(project.url) ? "" : project.url;
+    const url = [
+      project.youtubeUrl ?? youtube,
+      project.tweetUrl ?? tweet,
+    ].includes(project.url)
+      ? ""
+      : project.url;
     const values = {
       ...project,
       url,
-      youtube: providerId(url, "youtube") === project.youtube ? "" : youtube,
-      tweet: providerId(url, "tweet") === project.tweet ? "" : tweet,
+      youtube:
+        project.youtubeUrl ??
+        (providerId(url, "youtube") === project.youtube ? "" : youtube),
+      tweet:
+        project.tweetUrl ??
+        (providerId(url, "tweet") === project.tweet ? "" : tweet),
     };
     for (const key of [
       "name",
@@ -122,7 +136,7 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
   }
 
   let automatic: Photo | undefined;
-  const previewUrl = () => photos[0]?.url ?? automatic?.url ?? "";
+  const previewUrl = () => photos[0]?.url ?? automatic?.url ?? fallbackCover;
   const preview = () => {
     const url = previewUrl();
     const data = new FormData(form);
@@ -139,9 +153,7 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
         .slice(0, 180)
         .join(""),
     };
-    $("#preview").innerHTML = url
-      ? card(sample, 0, "preview")
-      : '<div class="blank">Tambahkan tautan YouTube, pos X, atau foto</div>';
+    $("#preview").innerHTML = card(sample, 0, "preview");
     const article = $("article", form);
     if (article) {
       article.inert = true;
@@ -186,6 +198,7 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
     signature = "",
     previous = "",
     resolved: ReturnType<typeof resolveSource> | undefined;
+  const savedSources = project ? candidates(new FormData(form)).join(",") : "";
   function syncCover(force = false) {
     const data = photos.length || total ? null : new FormData(form);
     const sources = data ? candidates(data) : [];
@@ -206,6 +219,24 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
     caption.textContent = key ? "Menyiapkan sampul…" : "";
     if (!key) {
       resolved = undefined;
+      return;
+    }
+    if (
+      !force &&
+      project?.cover.startsWith(autoCoverPrefix) &&
+      title === project.name &&
+      key === savedSources
+    ) {
+      automatic = {
+        name: "Sampul otomatis",
+        url: project.cover,
+        cover: project.cover,
+      };
+      panel.prepend(picture);
+      picture.src = project.cover;
+      picture.hidden = false;
+      loading.hidden = true;
+      caption.textContent = "Sampul otomatis tersimpan";
       return;
     }
     timer = window.setTimeout(
@@ -251,7 +282,7 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
           caption.textContent =
             err instanceof Failure && err.status === 429
               ? err.message
-              : "Sampul belum tersedia. Coba lagi atau unggah foto.";
+              : "Pratinjau belum tersedia. Kamu tetap bisa melanjutkan tanpa foto.";
           retry.parentElement!.hidden = false;
         }
         loading.hidden = true;
@@ -274,14 +305,7 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
     if (full) forgetRemoved();
     status.classList.toggle("sr", full);
     file.disabled = full;
-    file.setCustomValidity(
-      count || automatic
-        ? ""
-        : !panel.hidden && !loading.hidden
-          ? "Tunggu hingga sampul siap atau unggah foto."
-          : "Pilih sampul karya.",
-    );
-    file.setAttribute("aria-required", String(!automatic && !count));
+    $("#photo-note").hidden = count > 0;
     file.setAttribute(
       "aria-label",
       automatic ? "Ganti sampul" : "Tambah foto karya",
@@ -297,7 +321,7 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
       ? fullHint
       : automatic
         ? "Unggah foto untuk mengganti sampul otomatis."
-        : "Pilih 1–6 foto sekaligus. JPEG, PNG, WebP · Maks. 3 MiB dan 24 MP per foto.";
+        : "Pilih hingga 6 foto. JPEG, PNG, WebP · Maks. 3 MiB dan 24 MP per foto.";
     // Keep the same button and image while other photos arrive.
     photos.forEach((p, i) => {
       if (!p.tile) {
@@ -472,8 +496,62 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
     const files = e.dataTransfer?.files;
     choose(files ?? null);
   };
+  let attempted = false;
+  function validate(data: FormData) {
+    const value = (key: string) => String(data.get(key) ?? "").trim();
+    const url = value("url"),
+      youtube = value("youtube"),
+      tweet = value("tweet");
+    const errors: Record<string, string> = {};
+    if (!value("name")) errors.name = "Isi nama karya.";
+    if (!value("category")) errors.category = "Pilih kategori karya.";
+    if (!url && !youtube && !tweet)
+      errors.url = "Isi tautan karya, video YouTube, atau pos X.";
+    else if (url && !safeLink(url))
+      errors.url =
+        "Gunakan tautan https:// tanpa nama pengguna atau kata sandi.";
+    if (youtube && !providerId(youtube, "youtube"))
+      errors.youtube = "Masukkan tautan video dari youtube.com atau youtu.be.";
+    if (tweet && !providerId(tweet, "tweet"))
+      errors.tweet =
+        "Salin tautan langsung ke pos di x.com atau twitter.com.";
+    if (!value("built")) errors.built = "Ceritakan apa yang kamu buat.";
+    if (!value("codex")) errors.codex = "Jelaskan bagaimana Codex membantumu.";
+    if (!project && !data.has("own"))
+      errors.own =
+        "Centang kotak ini untuk mengonfirmasi kepemilikan dan izin publikasi.";
+    let first: HTMLElement | undefined;
+    for (const el of form.querySelectorAll<HTMLInputElement>(
+      "input:not([type=file]),textarea,select",
+    )) {
+      const id = el.name + "-error";
+      const error = errors[el.name];
+      let hint = form.querySelector<HTMLElement>("#" + id);
+      if (!error) {
+        hint?.remove();
+        el.removeAttribute("aria-invalid");
+        el.removeAttribute("aria-describedby");
+        continue;
+      }
+      first ??= el;
+      if (!hint) {
+        hint = document.createElement("span");
+        hint.id = id;
+        hint.className = "field-error";
+        // Keep the error out of the label's name. aria-describedby supplies it separately.
+        hint.setAttribute("aria-hidden", "true");
+        const label = el.closest("label")!;
+        (label.querySelector(".consent") ?? label).append(hint);
+      }
+      hint.textContent = error;
+      el.setAttribute("aria-invalid", "true");
+      el.setAttribute("aria-describedby", id);
+    }
+    return first;
+  }
   form.oninput = (e) => {
     if (!needsReload) alert.textContent = "";
+    if (attempted && !needsReload) validate(new FormData(form));
     if (
       !needsReload &&
       ["name", "url", "tweet", "youtube"].includes(
@@ -495,40 +573,12 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
     if (pending) return publish();
     render();
     const data = new FormData(form);
-    const invalid = Array.from(
-      form.querySelectorAll<HTMLInputElement>("input,textarea,select"),
-    ).find((el) => !el.validity.valid || (el.required && !el.value.trim()));
+    attempted = true;
+    const invalid = validate(data);
     alert.dataset.testid = "form-error";
     if (invalid) {
-      alert.textContent = invalid.validity.customError
-        ? invalid.validationMessage
-        : project
-          ? "Lengkapi kolom wajib sebelum menyimpan perubahan."
-          : "Lengkapi kolom wajib dan konfirmasi kepemilikan karya.";
+      alert.textContent = "Periksa isian yang ditandai.";
       invalid.focus();
-      invalid.reportValidity();
-      return;
-    }
-    const link = String(data.get("url")).trim();
-    const youtube = String(data.get("youtube")).trim(),
-      tweet = String(data.get("tweet")).trim();
-    const invalidLink =
-      link && !safeLink(link)
-        ? "url"
-        : youtube && !providerId(youtube, "youtube")
-          ? "youtube"
-          : tweet && !providerId(tweet, "tweet")
-            ? "tweet"
-            : !(link || youtube || tweet)
-              ? "url"
-              : null;
-    if (invalidLink) {
-      alert.textContent =
-        invalidLink === "url"
-          ? "Isi minimal satu tautan HTTPS tanpa kredensial."
-          : "Periksa tautan " +
-            (invalidLink === "youtube" ? "YouTube." : "X atau Twitter.");
-      $("[name=" + invalidLink + "]").focus();
       return;
     }
     data.delete("cover");
@@ -558,32 +608,57 @@ ${project ? "" : `<label class="check"><input type="checkbox" required name="own
               selectedPhotos.length +
               " selesai",
           );
-          p.cover = (
-            await request<{ cover: string }>(
-              p.upload ?? "covers",
-              "POST",
-              p.file,
-              p.key,
+          try {
+            p.cover = (
+              await request<{ cover: string }>(
+                p.upload ?? "covers",
+                "POST",
+                p.file,
+                p.key,
+              )
+            ).cover;
+          } catch (err) {
+            if (
+              !p.upload ||
+              !(err instanceof Failure) ||
+              ![422, 429].includes(err.status)
             )
-          ).cover;
+              throw err;
+            selectedPhotos.length = 0;
+            break;
+          }
           acknowledged++;
         }
         pending = {
           ...Object.fromEntries(data),
           own: true,
-          cover: selectedPhotos[0].cover,
+          cover: selectedPhotos[0]?.cover,
           photos: selectedPhotos.map((p) => p.cover),
           requestKey: key,
           ...(project ? { revision: project.revision } : {}),
         };
       }
       show(project ? "Menyimpan perubahan…" : "Menerbitkan karya…");
-      const result = await request<{ id: string }>(
-        project ? detail.slice(1) : "projects",
-        project ? "PUT" : "POST",
-        pending,
-      );
-      location.replace("/projects/" + result.id);
+      const save = () =>
+        request<{ id: string; slug?: string | null }>(
+          project ? "projects/" + project.id : "projects",
+          project ? "PUT" : "POST",
+          pending,
+        );
+      const result = await save().catch((err) => {
+        // Change the payload only after a definitive provider rejection, never on replay.
+        if (
+          replay ||
+          !(err instanceof Failure) ||
+          ![422, 429].includes(err.status) ||
+          typeof pending?.cover !== "string" ||
+          !pending.cover.startsWith(autoCoverPrefix)
+        )
+          throw err;
+        pending = { ...pending, cover: undefined, photos: [] };
+        return save();
+      });
+      location.replace("/projects/" + (result.slug ?? result.id));
     } catch (err) {
       if (
         project &&

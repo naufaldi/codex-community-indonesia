@@ -1,20 +1,23 @@
-import { bundle } from "./build.mjs";
+import { bundle, renderTemplates } from "./build.mjs";
 import { build } from "esbuild";
 import { readFile, copyFile, cp, mkdir } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 export async function buildSites() {
-  const dir = await bundle(false);
+  const templates = await renderTemplates();
+  const dir = await bundle(false, templates);
   const assets = {};
   const types = {
-    html: "text/html; charset=utf-8",
     css: "text/css; charset=utf-8",
     js: "text/javascript; charset=utf-8",
     webp: "image/webp",
+    svg: "image/svg+xml",
+    png: "image/png",
   };
   for (const name of [
-    "index.html",
-    "privasi.html",
-    "meetup.html",
+    "favicon.svg",
+    "favicon-32.png",
+    "apple-touch-icon.png",
+    "og-card.png",
     "events/community.webp",
     "events/astra.webp",
     "events/devday.webp",
@@ -23,14 +26,14 @@ export async function buildSites() {
     "app.js",
     "style.css",
     "web.css",
+    "dots/codex-id-dot.svg",
     "dots/community-dots.webp",
     "dots/poster-alfred.webp",
     "dots/poster-iggy.webp",
     "dots/poster-felipe.webp",
     "dots/poster-todd.webp",
   ]) {
-    const path = name === "index.html" ? name : name.replace(/\.html$/, "");
-    assets["/" + path] = [
+    assets["/" + name] = [
       types[name.split(".").at(-1)],
       (await readFile(dir + "/public/" + name)).toString("base64"),
     ];
@@ -47,7 +50,10 @@ export async function buildSites() {
     target: "es2022",
     conditions: ["worker", "workerd"],
     external: ["node:*"],
-    define: { __ASSETS__: JSON.stringify(assets) },
+    define: {
+      __TEMPLATES__: JSON.stringify(templates),
+      __ASSETS__: JSON.stringify(assets),
+    },
   });
   return dir;
 }

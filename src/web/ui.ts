@@ -65,16 +65,19 @@ export function maker(name: string, creatorId?: string | null) {
     : '<span class="maker">' + label + "</span>";
 }
 export const voteLabel = (p: Card) => `Dukung ${p.name}, ${p.votes} suara`;
-export function vote(p: Card) {
+export function vote(p: Card, detail = false) {
+  const arrow = detail
+    ? '<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8.6 3.8a1.65 1.65 0 0 1 2.8 0l6.3 10.3a1.6 1.6 0 0 1-1.4 2.4H3.7a1.6 1.6 0 0 1-1.4-2.4Z"/></svg><b lang="en">Upvote</b>'
+    : '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 10 5-5 5 5" stroke="currentColor" stroke-width="2" fill="none"/></svg>';
   return button(
-    '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 10 5-5 5 5" stroke="currentColor" stroke-width="2" fill="none"/></svg><span>' +
-      p.votes +
-      "</span>",
+    arrow + "<span>" + p.votes + "</span>",
     "vote",
     "vote",
     'data-id="' +
       p.id +
-      '" disabled aria-label="Memeriksa akun. ' +
+      '" disabled aria-label="' +
+      (detail ? "Upvote. " : "") +
+      "Memeriksa akun. " +
       esc(voteLabel(p)) +
       '"',
   );
@@ -90,9 +93,9 @@ export function card(
     mode !== "gallery" && p.codexExcerpt
       ? `<p class="excerpt">${esc(p.codexExcerpt)}</p>`
       : "";
-  return `<article class="${mode}" data-testid="card-${p.id}"><a class="cover" href="/projects/${p.id}" tabindex="-1" aria-hidden="true"><img width="1152" height="768" ${index === 0 && mode !== "preview" ? 'fetchpriority="high"' : index >= 3 ? 'loading="lazy"' : ""} ${defer ? "data-src" : "src"}="${esc(p.cover)}" alt=""></a>
-<div class="story"><div class="row meta"><div><h2><a href="/projects/${p.id}">${esc(p.name)}</a></h2>
-<div class="credit">${maker(p.maker, p.creatorId)}<span>${labels[p.category]}</span></div></div>${mode === "preview" || mode === "lead" ? "" : vote(p)}</div>${excerpt}${mode === "lead" ? vote(p) : ""}</div></article>`;
+  return `<article class="${mode}" data-testid="card-${p.id}"><a class="cover" href="/projects/${p.slug ?? p.id}" tabindex="-1" aria-hidden="true"><img width="1152" height="768" ${index === 0 && mode !== "preview" ? 'fetchpriority="high"' : index >= 3 ? 'loading="lazy"' : ""} ${defer ? "data-src" : "src"}="${esc(p.cover)}" alt=""></a>
+<div class="story"><div class="row meta"><div><h2><a href="/projects/${p.slug ?? p.id}">${esc(p.name)}</a></h2>
+<div class="credit">${maker(p.maker, p.creatorSlug ?? p.creatorId)}<span>${labels[p.category]}</span></div></div>${mode === "preview" || mode === "lead" ? "" : vote(p)}</div>${excerpt}${mode === "lead" ? vote(p) : ""}</div></article>`;
 }
 // On single-column screens Chromium's lazy-load margin can include the
 // entire gallery. Give the first cover a head start until it settles or

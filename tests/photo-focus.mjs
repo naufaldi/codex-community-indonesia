@@ -7,7 +7,7 @@ export async function checkPhotoFocus(page, origin, observe) {
     (name) => "/art/" + name + ".webp",
   );
   await page.route(
-    "**/api/projects/demo-game",
+    "**/api/projects/langit-nusantara",
     async (route) => {
       const project = await (await route.fetch()).json();
       await route.fulfill({

@@ -1,9 +1,15 @@
-import { categories, providerId } from "../shared";
+import {
+  autoCoverPrefix,
+  categories,
+  fallbackCover,
+  providerId,
+} from "../shared";
 import { verified, validSource } from "./provider";
 import { check, image, json, metadata, Problem } from "./input";
 export interface Env {
   MCP_OWNER_EMAIL?: string;
   MCP_EVENTS_KEY?: string;
+  MCP_DISABLE_COVERS?: string;
   DB: D1Database;
   COVERS: R2Bucket;
   CLERK_PUBLISHABLE_KEY?: string;
@@ -29,11 +35,15 @@ export function reply(data: unknown, status = 200, headers = {}) {
 }
 import {
   galleryQuery,
+  publicKeys,
+  creatorKey,
+  projectKey,
   columns,
   orders,
   credit,
   portfolioQuery,
 } from "./gallery";
+import { allocate, backfillSlugs } from "./slug";
 async function digest(bytes: Uint8Array | string) {
   const hash = await crypto.subtle.digest(
     "SHA-256",
@@ -80,7 +90,8 @@ async function validatePhotos(
       400,
       "Tautan atau judul berubah. Siapkan ulang sampul.",
     );
-    await verified(origin, source, { db: e.DB, owner });
+    if (!retained.includes(object!.key))
+      await verified(origin, source, { db: e.DB, owner });
   }
   check(
     new Set(objects.map((obj) => obj!.etag)).size === objects.length &&
@@ -93,6 +104,7 @@ async function validatePhotos(
 async function updateProject(r: Request, e: Env, user: User, id: string) {
   const db = e.DB;
   const [owned, list] = await db.batch<{
+    slug: string | null;
     cover: string;
     revision: number;
     requestKey: string;
@@ -100,7 +112,7 @@ async function updateProject(r: Request, e: Env, user: User, id: string) {
   }>([
     db
       .prepare(
-        "SELECT p.cover,coalesce(s.revision,0) AS revision,s.requestKey,s.digest FROM projects p LEFT JOIN project_edits s ON s.project=p.id WHERE p.id=? AND p.owner=?",
+        "SELECT (SELECT slug FROM project_slugs WHERE project=p.id) AS slug,p.cover,coalesce(s.revision,0) AS revision,s.requestKey,s.digest FROM projects p LEFT JOIN project_edits s ON s.project=p.id WHERE p.id=? AND p.owner=?",
       )
       .bind(id, user.id),
     db.prepare("SELECT photo AS cover FROM photos WHERE project=?").bind(id),
@@ -110,18 +122,31 @@ async function updateProject(r: Request, e: Env, user: User, id: string) {
     403,
     "Hanya pemilik yang bisa mengedit karya ini.",
   );
-  const { revision, key, fields, photos, youtube, tweet, payload } =
-    await metadata(r);
-  const hash = await digest(JSON.stringify([revision, payload]));
+  const {
+    revision,
+    key,
+    fields,
+    photos,
+    youtube,
+    tweet,
+    sources,
+    payload,
+    legacyPayload,
+  } = await metadata(r);
+  const editDigest = (receipt: string) =>
+    digest(JSON.stringify([revision, receipt]));
+  const hash = await editDigest(payload);
+  const matches = async (stored: string) =>
+    stored === hash || stored === (await editDigest(legacyPayload()));
   const current = owned.results[0];
   const conflict =
     "Karya sudah berubah. Salin perubahanmu sebelum memuat versi terbaru.";
   if (
     current.requestKey === key &&
-    current.digest === hash &&
-    current.revision === revision + 1
+    current.revision === revision + 1 &&
+    (await matches(current.digest))
   )
-    return reply({ id });
+    return reply({ id, slug: current.slug });
   check(
     current.revision === revision && current.requestKey !== key,
     409,
@@ -142,7 +167,7 @@ async function updateProject(r: Request, e: Env, user: User, id: string) {
   // Only this attempt can touch child rows, even on concurrent identical requests.
   const guard =
     "EXISTS (SELECT 1 FROM project_edits WHERE project=? AND attempt=?)";
-  const results = await db.batch([
+  const results = await db.batch<{ digest: string }>([
     db
       .prepare(
         `INSERT INTO project_edits(project,revision,requestKey,digest,attempt)
@@ -173,14 +198,26 @@ async function updateProject(r: Request, e: Env, user: User, id: string) {
           " ON CONFLICT(project) DO UPDATE SET youtube=excluded.youtube,tweet=excluded.tweet",
       )
       .bind(id, youtube ?? null, tweet ?? null, id, attempt),
+    sources.length
+      ? db
+          .prepare(
+            "INSERT INTO media_sources SELECT ?,?,? WHERE " +
+              guard +
+              " ON CONFLICT(project) DO UPDATE SET youtubeUrl=excluded.youtubeUrl,tweetUrl=excluded.tweetUrl",
+          )
+          .bind(id, ...sources, id, attempt)
+      : db
+          .prepare("DELETE FROM media_sources WHERE project=? AND " + guard)
+          .bind(id, id, attempt),
     db
       .prepare(
-        "SELECT revision FROM project_edits WHERE project=? AND requestKey=? AND digest=? AND revision=?",
+        "SELECT digest FROM project_edits WHERE project=? AND requestKey=? AND revision=?",
       )
-      .bind(id, key, hash, revision + 1),
+      .bind(id, key, revision + 1),
   ]);
-  check(results.at(-1)?.results.length, 409, conflict);
-  return reply({ id });
+  const committed = results.at(-1)?.results[0];
+  check(committed && (await matches(committed.digest)), 409, conflict);
+  return reply({ id, slug: current.slug });
 }
 export function api(
   authenticate: Authenticate,
@@ -190,7 +227,7 @@ export function api(
     id: string,
   ) => Promise<
     | {
-        enqueue: D1PreparedStatement;
+        enqueue: D1PreparedStatement[];
         drain: () => Promise<void>;
       }
     | undefined
@@ -247,6 +284,10 @@ export function api(
         }
         const user = await authenticate(r, e);
         if (method !== "GET") check(user, 401, "Masuk untuk melanjutkan.");
+        if (method === "POST" && path === "/api/admin/backfill-slugs") {
+          check(user?.organizer, 403, "Hanya untuk pengelola.");
+          return reply({ processed: await backfillSlugs(db) });
+        }
         if (method === "GET" && path === "/api/viewer") {
           check(user, 401, "Masuk untuk melanjutkan.");
           const ids = u.searchParams.getAll("id");
@@ -271,14 +312,14 @@ export function api(
         if (method === "GET" && path === "/api/session")
           return reply({
             maker: user ? await displayName(user) : undefined,
-            creatorId: user
-              ? ((await db
+            ...(user
+              ? await db
                   .prepare(
-                    "SELECT creatorId FROM creators c WHERE owner=? AND EXISTS(SELECT 1 FROM projects WHERE owner=c.owner)",
+                    "SELECT creatorId,(SELECT slug FROM creator_slugs WHERE owner=c.owner) AS creatorSlug FROM creators c WHERE owner=? AND EXISTS(SELECT 1 FROM projects WHERE owner=c.owner)",
                   )
                   .bind(user.id)
-                  .first<string>("creatorId")) ?? undefined)
-              : undefined,
+                  .first()
+              : null),
             organizer: user?.organizer,
             publishableKey: e.CLERK_PUBLISHABLE_KEY,
             proxyUrl: e.CLERK_PROXY_URL,
@@ -335,17 +376,28 @@ export function api(
           return reply({ cover });
         }
         if (path === "/api/projects" && method === "POST" && user) {
-          const { key, fields, photos, youtube, tweet, payload } =
-            await metadata(r);
+          const {
+            key,
+            fields,
+            photos,
+            youtube,
+            tweet,
+            sources,
+            payload,
+            legacyPayload,
+          } = await metadata(r);
+          const matches = (stored: string) =>
+            stored === payload || stored === legacyPayload();
           // An acknowledged write must remain replayable even after the provider goes offline.
-          if (photos[0].startsWith("/api/covers/auto/")) {
+          if (photos[0]?.startsWith(autoCoverPrefix)) {
             const prior = await db
               .prepare(
-                "SELECT id,payload FROM projects WHERE owner=? AND requestKey=?",
+                "SELECT id,payload,(SELECT slug FROM project_slugs WHERE project=p.id) AS slug FROM projects p WHERE owner=? AND requestKey=?",
               )
               .bind(user.id, key)
-              .first<{ id: string; payload: string }>();
-            if (prior?.payload === payload) return reply({ id: prior.id });
+              .first<{ id: string; slug: string | null; payload: string }>();
+            if (prior && matches(prior.payload))
+              return reply({ id: prior.id, slug: prior.slug });
           }
           await validatePhotos(
             e,
@@ -356,7 +408,8 @@ export function api(
           );
           const id = crypto.randomUUID();
           const event = ctx && (await publication?.(e, id));
-          const [, , result] = await db.batch([
+          const maker = await displayName(user);
+          const [, , , , result] = await db.batch([
             db
               .prepare(
                 "INSERT INTO creators(owner,creatorId) VALUES (?,lower(hex(randomblob(16)))) ON CONFLICT(owner) DO NOTHING",
@@ -366,18 +419,12 @@ export function api(
               .prepare(
                 "INSERT INTO projects VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL) ON CONFLICT(owner,requestKey) DO NOTHING",
               )
-              .bind(
-                id,
-                user.id,
-                key,
-                payload,
-                await displayName(user),
-                ...fields,
-                Date.now(),
-              ),
+              .bind(id, user.id, key, payload, maker, ...fields, Date.now()),
+            allocate(db, "project", id, fields[0]),
+            allocate(db, "creator", user.id, maker, id),
             db
               .prepare(
-                "SELECT id,payload FROM projects WHERE owner=? AND requestKey=?",
+                "SELECT id,payload,(SELECT slug FROM project_slugs WHERE project=p.id) AS slug FROM projects p WHERE owner=? AND requestKey=?",
               )
               .bind(user.id, key),
             // A conflicting request has no row with our freshly generated ID.
@@ -393,16 +440,29 @@ export function api(
                 "INSERT INTO media SELECT id,?,? FROM projects WHERE id=?",
               )
               .bind(youtube ?? null, tweet ?? null, id),
-            ...(event ? [event.enqueue] : []),
+            ...(sources.length
+              ? [
+                  db
+                    .prepare(
+                      "INSERT INTO media_sources SELECT id,?,? FROM projects WHERE id=?",
+                    )
+                    .bind(...sources, id),
+                ]
+              : []),
+            ...(event?.enqueue ?? []),
           ]);
-          const row = result.results[0] as { id: string; payload: string };
+          const row = result.results[0] as {
+            id: string;
+            slug: string | null;
+            payload: string;
+          };
           check(
-            row.payload === payload,
+            matches(row.payload),
             409,
             "Versi sebelumnya sudah terbit. Periksa Latest.",
           );
           if (event && row.id === id) ctx?.waitUntil(event.drain());
-          return reply({ id: row.id });
+          return reply({ id: row.id, slug: row.slug });
         }
         if (path === "/api/projects" && method === "GET") {
           const view = u.searchParams.get("view") ?? "featured",
@@ -432,7 +492,7 @@ export function api(
           method === "GET" &&
           (path === "/api/creators" || path.startsWith("/api/creators/"))
         ) {
-          const id = path.match(/^\/api\/creators\/([a-f0-9]{32})$/)?.[1];
+          const id = path.match(/^\/api\/creators\/([a-z0-9-]{1,64})$/)?.[1];
           const missing = "Profil tidak ditemukan.";
           check(id, 404, missing);
           const pages = u.searchParams.getAll("page"),
@@ -442,39 +502,58 @@ export function api(
             400,
             "Nomor halaman tidak valid.",
           );
-          const [heading, works] = await db.batch<{ maker: string }>([
+          const [heading, works] = await db.batch<{
+            maker: string;
+            creatorId: string;
+            creatorSlug: string | null;
+          }>([
             db
               .prepare(
                 "SELECT " +
                   credit +
-                  " FROM projects p WHERE owner=(SELECT owner FROM creators WHERE creatorId=?) ORDER BY " +
+                  "," +
+                  publicKeys +
+                  " FROM projects p WHERE owner=" +
+                  creatorKey +
+                  " ORDER BY " +
                   orders.latest +
                   " LIMIT 1",
               )
-              .bind(id),
+              .bind(id, id),
             db
               .prepare(portfolioQuery)
-              .bind(user?.id ?? "", id, (Number(raw) - 1) * 24),
+              .bind(user?.id ?? "", id, id, (Number(raw) - 1) * 24),
           ]);
           check(heading.results.length, 404, missing);
           return reply({
-            creator: { creatorId: id, maker: heading.results[0].maker },
+            creator: {
+              creatorId: heading.results[0].creatorId,
+              creatorSlug: heading.results[0].creatorSlug,
+              maker: heading.results[0].maker,
+            },
             items: works.results.slice(0, 24),
             more: works.results.length > 24,
           });
         }
         const match = path.match(
-          /^\/api\/projects\/([a-z0-9-]+)(?:\/(vote|feature))?$/,
+          /^\/api\/projects\/([a-z0-9-]{1,64})(?:\/(vote|feature))?$/,
         );
         check(match, 404, "Karya tidak ditemukan.");
         const [, id, action] = match;
+        const lookup = method === "GET" ? projectKey : "?";
         const detail = db
           .prepare(
             "SELECT " +
               columns +
-              ",built,codex,tools,challenge,url,owner=? AS canEdit FROM projects p WHERE id=?",
+              ",built,codex,tools,challenge,url,owner=? AS canEdit FROM projects p WHERE id=" +
+              lookup,
           )
-          .bind(user?.id ?? "", user?.id ?? "", id);
+          .bind(
+            user?.id ?? "",
+            user?.id ?? "",
+            id,
+            ...(method === "GET" ? [id] : []),
+          );
         if (method === "PUT" && !action && user)
           return await updateProject(r, e, user, id);
         if (method === "GET" && !action) {
@@ -484,15 +563,23 @@ export function api(
             detail,
             db
               .prepare(
-                "SELECT photo FROM photos WHERE project=? ORDER BY position",
+                "SELECT photo FROM photos WHERE project=" +
+                  projectKey +
+                  " ORDER BY position",
               )
-              .bind(id),
+              .bind(id, id),
             db
-              .prepare("SELECT youtube,tweet FROM media WHERE project=?")
-              .bind(id),
+              .prepare(
+                "SELECT youtube,tweet,youtubeUrl,tweetUrl FROM media LEFT JOIN media_sources USING(project) WHERE project=" +
+                  projectKey,
+              )
+              .bind(id, id),
             db
-              .prepare("SELECT revision FROM project_edits WHERE project=?")
-              .bind(id),
+              .prepare(
+                "SELECT revision FROM project_edits WHERE project=" +
+                  projectKey,
+              )
+              .bind(id, id),
           ]);
           const row = project.results[0];
           check(row, 404, "Karya tidak ditemukan.");
@@ -506,7 +593,11 @@ export function api(
                 : undefined,
             photos: list.results.length
               ? list.results.map((x) => x.photo)
-              : [row.cover],
+              : row.cover === fallbackCover
+                ? []
+                : [row.cover],
+            youtubeUrl: links.results[0]?.youtubeUrl ?? undefined,
+            tweetUrl: links.results[0]?.tweetUrl ?? undefined,
             youtube: links.results[0]?.youtube ?? providerId(url, "youtube"),
             tweet: links.results[0]?.tweet ?? providerId(url, "tweet"),
           });

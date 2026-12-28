@@ -1,3 +1,5 @@
+import { servePage, type Templates } from "./seo";
+declare const __TEMPLATES__: Templates;
 import { frontendProxy, proxyKeys, unavailable } from "./clerk-proxy";
 import { api, type Env } from "./api";
 import { clerk } from "./auth";
@@ -25,12 +27,8 @@ export default {
         status: 405,
         headers: { Allow: "GET, HEAD" },
       });
-    const asset =
-      __ASSETS__[pathname === "/meetup/" ? "/meetup" : pathname] ??
-      (!pathname.includes(".") && !pathname.startsWith("/dots/")
-        ? __ASSETS__["/index.html"]
-        : undefined);
-    if (!asset) return new Response(null, { status: 404 });
+    const asset = __ASSETS__[pathname];
+    if (!asset) return servePage(request, env.DB, __TEMPLATES__);
     const [type, encoded] = asset;
     return new Response(
       request.method === "HEAD"
@@ -42,8 +40,9 @@ export default {
           "X-Content-Type-Options": "nosniff",
           "X-Frame-Options": "DENY",
           "Referrer-Policy": "strict-origin-when-cross-origin",
-          "Cache-Control":
-            type === "image/webp" ? "public, max-age=86400" : "no-cache",
+          "Cache-Control": type.startsWith("image/")
+            ? "public, max-age=86400"
+            : "no-cache",
         },
       },
     );
